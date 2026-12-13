@@ -10,6 +10,8 @@
     <SolidColorBrush x:Key="Muted" Color="#808080"/>
     <SolidColorBrush x:Key="Soft" Color="#A9B0B3"/>
     <SolidColorBrush x:Key="Warn" Color="#E9B575"/>
+    <SolidColorBrush x:Key="ChipFill" Color="#0E2023"/>
+    <SolidColorBrush x:Key="ChipLine" Color="#21464B"/>
     <Geometry x:Key="Logo">M3,24 L15,3 27,24 M7,18 L23,18 M15,24 L15,27</Geometry>
     <Style TargetType="TextBlock">
       <Setter Property="VerticalAlignment" Value="Center"/>
@@ -26,6 +28,7 @@
       <Setter Property="BorderBrush" Value="{StaticResource Outline}"/>
       <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="Padding" Value="14,0"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
       <Setter Property="MinHeight" Value="34"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Cursor" Value="Hand"/>
@@ -34,7 +37,7 @@
           <ControlTemplate TargetType="Button">
             <Border x:Name="Frame" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                     BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="5" Padding="{TemplateBinding Padding}">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" RecognizesAccessKey="True"/>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">

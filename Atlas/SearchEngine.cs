@@ -12,6 +12,7 @@ internal enum Verdict { Verified, Uncertain, Unreliable, Failed, NoEvidence, Not
 
 internal sealed record Result(string Site, string Category, string Term, Verdict Verdict, string Detail, string? Url = null)
 {
+    public bool IsAdult => Category.Contains("NSFW", StringComparison.OrdinalIgnoreCase);
     public string Status => Verdict switch
     {
         Verdict.NotFound => "Not found",

@@ -5,3 +5,4 @@ artifacts/
 *.user
 settings.json
 history.json
+history-preferences.json

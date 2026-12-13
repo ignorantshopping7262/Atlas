@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.Net.Http;
 using System.Text;
@@ -20,17 +19,26 @@ namespace Atlas;
 
 public partial class MainWindow : Window
 {
+    public const string PrivacySummary =
+        "Atlas checks sites directly and processes results on this PC. Email searches send a SHA-256 hash to Gravatar and check the part before @ as a username. Web and document searches share the selected entry with the search provider you open in your browser. Results can include adult sites. Profile matches and public mentions do not prove ownership. Saved account searches stay on this PC.";
     private readonly IReadOnlyList<Site> catalog;
     private readonly HttpClient client;
+    private readonly Action<Uri> openExternal;
     private readonly ObservableCollection<Result> results = [];
     private readonly ConcurrentQueue<Result> pending = new();
     private readonly Stopwatch clock = new();
-    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
+    private readonly Stopwatch motionClock = Stopwatch.StartNew();
+    private readonly ProgressMotion motion = new();
+    private readonly DispatcherTimer timer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(32) };
+    private readonly DispatcherTimer noticeTimer = new() { Interval = TimeSpan.FromSeconds(4) };
     private readonly ICollectionView view;
     private readonly string dataFolder;
     private CancellationTokenSource? active;
-    private SearchSettings settings;
-    private List<HistoryItem> history;
+    private HistoryPreferences preferences;
+    private readonly List<HistoryItem> history;
+    private IReadOnlyList<string> providerEntries = [];
+    private double nextRefresh;
+    private bool succeeded;
     private int total;
     private int verified;
     private int uncertain;
@@ -42,49 +50,114 @@ public partial class MainWindow : Window
     public MainWindow() : this(Catalog.Load(), SearchEngine.CreateClient(),
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Atlas")) { }
 
-    internal MainWindow(IReadOnlyList<Site> catalog, HttpClient client, string dataFolder)
+    internal MainWindow(IReadOnlyList<Site> catalog, HttpClient client, string dataFolder, Action<Uri>? openExternal = null)
     {
-        this.catalog = catalog;
+        this.catalog = catalog.Where(site => site.IsAvailable).ToArray();
         this.client = client;
         this.dataFolder = dataFolder;
+        this.openExternal = openExternal ?? (uri => Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }));
         InitializeComponent();
         VersionLabel.Text = $"Atlas {typeof(App).Assembly.GetName().Version?.ToString(3)}";
-        settings = ReadLocal("settings.json", new SearchSettings(false, true, 10));
+        preferences = ReadLocal("history-preferences.json", ReadLocal("settings.json", new HistoryPreferences(true)));
         history = ReadLocal<List<HistoryItem>>("history.json", []);
         view = CollectionViewSource.GetDefaultView(results);
         view.Filter = FilterResult;
         ResultsList.ItemsSource = view;
         Filter.SelectedIndex = 0;
         Sort.SelectedIndex = 0;
-        timer.Tick += (_, _) => Render();
+        timer.Tick += (_, _) => TickProgress();
+        noticeTimer.Tick += (_, _) => ClearNotice();
+        Entries.EntriesChanged += EntriesChanged;
+        Entries.Feedback += ShowNotice;
+        DocumentProvider.ItemsSource = Enum.GetValues<SearchProvider>();
+        DocumentProvider.SelectedIndex = 0;
+        DocumentOptions.ItemsSource = DocumentCategory.All;
         StateChanged += (_, _) => MaxIcon.Data = System.Windows.Media.Geometry.Parse(
             WindowState == WindowState.Maximized ? "M0,3 H7 V10 H0 Z M3,3 V0 H10 V7 H7" : "M0,0 H9 V9 H0 Z");
         ready = true;
         ApplySort();
-        RefreshFooter();
+        Footer.Text = $"{this.catalog.Count:N0} sites available  /  Local processing";
+        SyncProviderEntries();
         UpdateResults();
-        Loaded += (_, _) => Query.Focus();
+        Loaded += (_, _) => Entries.FocusInput();
     }
 
-    private record SearchSettings(bool AdultSites, bool RememberHistory, int TimeoutSeconds);
+    private record HistoryPreferences(bool RememberHistory);
     private record HistoryItem(string Query, DateTimeOffset When, int Checked, int Verified, int Review, bool Cancelled)
     {
         public string Display => $"{Query}   ·   {When.LocalDateTime:g}   ·   {Checked} checks   ·   {Verified} verified"
             + (Cancelled ? "   ·   Cancelled" : "");
     }
 
-    private IEnumerable<Site> EnabledSites() => catalog.Where(site => site.IsAvailable && (settings.AdultSites || !site.IsAdult));
-
-    private void QueryChanged(object sender, TextChangedEventArgs e)
+    private void EntriesChanged()
     {
-        if (Placeholder is not null) Placeholder.Visibility = Query.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ClearNotice();
+        SyncProviderEntries();
     }
 
-    private async void QueryKeyDown(object sender, KeyEventArgs e)
+    private void SyncProviderEntries()
     {
-        if (e.Key != Key.Enter) return;
-        e.Handled = true;
-        await StartSearch();
+        var terms = Entries.Values;
+        if (!terms.SequenceEqual(providerEntries) || WebTerm.ItemsSource is null)
+        {
+            providerEntries = terms;
+            SetTerms(WebTerm, terms);
+            SetTerms(DocumentTerm, terms);
+        }
+        UpdateProviderActions();
+
+        static void SetTerms(ComboBox picker, string[] terms)
+        {
+            var selected = picker.SelectedItem as string;
+            picker.ItemsSource = terms.Length > 0 ? terms : ["Enter a username or email"];
+            picker.IsEnabled = terms.Length > 1;
+            picker.SelectedIndex = Math.Max(0, Array.FindIndex(terms, term => term == selected));
+        }
+    }
+
+    private void ProviderTermChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ready) UpdateProviderActions();
+    }
+
+    private void UpdateProviderActions()
+    {
+        var hasEntries = providerEntries.Count > 0;
+        GoogleSearch.IsEnabled = BingSearch.IsEnabled = hasEntries && WebTerm.SelectedIndex >= 0;
+        DocumentOptions.IsEnabled = hasEntries && DocumentTerm.SelectedIndex >= 0;
+    }
+
+    private void OpenWebSearch(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string provider } && Enum.TryParse<SearchProvider>(provider, out var selected)
+            && WebTerm.SelectedItem is string term && SearchTerms.IsEntry(term))
+            OpenInBrowser(PublicSearch.CreateUrl(term, selected));
+    }
+
+    private void OpenDocumentSearch(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: DocumentCategory category } && DocumentProvider.SelectedItem is SearchProvider provider
+            && DocumentTerm.SelectedItem is string term && SearchTerms.IsEntry(term))
+            OpenInBrowser(PublicSearch.CreateUrl(term, provider, category));
+    }
+
+    private void InfoClick(object sender, RoutedEventArgs e) => InfoPopup.IsOpen = !InfoPopup.IsOpen;
+    private void OpenAttribution(object sender, System.Windows.Navigation.RequestNavigateEventArgs e) => OpenInBrowser(e.Uri);
+
+    private void ClearNotice()
+    {
+        noticeTimer.Stop();
+        InputHint.Visibility = Visibility.Collapsed;
+    }
+
+    private void ShowNotice(string message)
+    {
+        InputHint.Text = message;
+        InputHint.Visibility = Visibility.Visible;
+        if (UIElementAutomationPeer.FromElement(InputHint) is { } peer)
+            peer.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        noticeTimer.Stop();
+        noticeTimer.Start();
     }
 
     private async void StartClick(object sender, RoutedEventArgs e) => await StartSearch();
@@ -92,40 +165,41 @@ public partial class MainWindow : Window
     internal async Task StartSearch()
     {
         if (active is not null) return;
-        var query = Query.Text.Trim();
+        ClearNotice();
+        var query = string.Join(", ", Entries.Values);
         var terms = SearchTerms.Parse(query);
         if (terms.Usernames.Length + terms.Emails.Length == 0)
         {
-            InputHint.Text = "Enter an email or a username with 3–64 letters, numbers, periods, underscores or hyphens.";
-            Query.Focus();
+            ShowNotice("Enter a valid username or email.");
+            Entries.FocusInput();
             return;
         }
 
-        var sites = EnabledSites().ToArray();
+        ResultsTabs.SelectedItem = AccountsTab;
         using var search = new CancellationTokenSource();
         active = search;
         results.Clear();
         verified = uncertain = unavailable = 0;
-        total = sites.Length * terms.Usernames.Length + terms.Emails.Length;
-        var timeout = TimeSpan.FromSeconds(Math.Clamp(settings.TimeoutSeconds, 4, 25));
-        InputHint.Text = terms.Skipped > 0
-            ? $"{terms.Skipped:N0} invalid entries skipped. Searches use the remaining usernames and emails."
-            : "Separate multiple entries with commas. For emails, Atlas checks the username part and sends a hash to Gravatar.";
+        total = catalog.Count * terms.Usernames.Length + terms.Emails.Length;
+        succeeded = false;
+        if (Entries.HasInvalidDraft) ShowNotice("Invalid entries were skipped.");
         progress = "Checking public profiles";
-        Start.IsEnabled = Query.IsEnabled = false;
+        Start.IsEnabled = Entries.IsEnabled = false;
         Cancel.IsEnabled = true;
         Activity.Fill = (System.Windows.Media.Brush)FindResource("Accent");
-        Activity.BeginAnimation(OpacityProperty, new DoubleAnimation(1, .28, TimeSpan.FromMilliseconds(620))
-            { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
-        ProgressFill.BeginAnimation(WidthProperty, null);
-        ProgressFill.Width = 0;
+        if (SystemParameters.ClientAreaAnimation)
+            Activity.BeginAnimation(OpacityProperty, new DoubleAnimation(1, .34, TimeSpan.FromMilliseconds(650))
+                { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
+        motion.Reset(motionClock.Elapsed.TotalSeconds);
+        nextRefresh = 0;
         clock.Restart();
         timer.Start();
-        Render();
+        TickProgress();
         bool cancelled = false, fault = false;
         try
         {
-            await new SearchEngine(client).ScanAsync(sites, terms, timeout, pending.Enqueue, search.Token);
+            await new SearchEngine(client).ScanAsync(catalog, terms, TimeSpan.FromSeconds(10), pending.Enqueue, search.Token);
+            succeeded = true;
             progress = "Search complete";
         }
         catch (OperationCanceledException) when (search.IsCancellationRequested)
@@ -138,24 +212,22 @@ public partial class MainWindow : Window
             fault = true;
             Debug.WriteLine(ex);
             progress = "Search interrupted";
-            if (!closing) InputHint.Text = "Atlas hit an unexpected error. You can export the checks that finished or try again.";
+            if (!closing) ShowNotice("Search interrupted. Completed results are still available.");
         }
         finally
         {
             clock.Stop();
-            timer.Stop();
             active = null;
             if (!closing)
             {
                 Render();
-                if (!fault && unavailable > 0)
-                    InputHint.Text += unavailable == 1 ? " 1 check was unavailable." : $" {unavailable:N0} checks were unavailable.";
-                Start.IsEnabled = Query.IsEnabled = true;
+                TickProgress();
+                Start.IsEnabled = Entries.IsEnabled = true;
                 Cancel.IsEnabled = false;
                 Activity.BeginAnimation(OpacityProperty, null);
                 Activity.Opacity = 1;
                 Activity.Fill = (System.Windows.Media.Brush)FindResource("Muted");
-                if (settings.RememberHistory && !fault)
+                if (preferences.RememberHistory && !fault)
                 {
                     history.Insert(0, new HistoryItem(query, DateTimeOffset.Now, results.Count, verified, uncertain, cancelled));
                     if (history.Count > 50) history.RemoveRange(50, history.Count - 50);
@@ -187,8 +259,9 @@ public partial class MainWindow : Window
         }
 
         var waiting = total - results.Count;
-        var label = active is not null && progress != "Cancelling" && waiting <= 48
-            ? $"Waiting on {waiting:N0} remaining {(waiting == 1 ? "check" : "checks")}" : progress;
+        var label = active is not null && progress != "Cancelling" && waiting is > 0 and <= 48
+            ? "Finishing remaining checks" : progress;
+        if (succeeded && unavailable > 0) label = "Complete · Some sites unavailable";
         if (ProgressLabel.Text != label)
         {
             ProgressLabel.Text = label;
@@ -196,23 +269,37 @@ public partial class MainWindow : Window
                 peer.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         }
 
-        var fraction = total == 0 ? 0 : (double)results.Count / total;
         Checked.Text = $"{results.Count:N0} / {total:N0}";
-        Verified.Text = verified.ToString("N0");
-        Uncertain.Text = uncertain.ToString("N0");
-        Percent.Text = $"{Math.Floor(fraction * 100):0}%";
         Elapsed.Text = $"{(int)clock.Elapsed.TotalMinutes:00}:{clock.Elapsed.Seconds:00}";
-        if (changed) AnimateProgress();
-        UpdateResults();
+        if (changed || active is null || results.Count == 0) UpdateResults();
     }
 
-    private void ProgressSizeChanged(object sender, SizeChangedEventArgs e) => AnimateProgress();
-
-    private void AnimateProgress()
+    private void TickProgress()
     {
-        var width = total == 0 ? 0 : ProgressTrack.ActualWidth * results.Count / total;
-        ProgressFill.BeginAnimation(WidthProperty, new DoubleAnimation(width, TimeSpan.FromMilliseconds(210))
-            { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
+        var seconds = motionClock.Elapsed.TotalSeconds;
+        if (seconds >= nextRefresh)
+        {
+            Render();
+            nextRefresh = seconds + .09;
+        }
+        motion.Advance(results.Count, total, active is not null, succeeded, seconds);
+        DrawProgress();
+        if (active is null && (!SystemParameters.ClientAreaAnimation || motion.Position >= ProgressTarget))
+            timer.Stop();
+    }
+
+    private double ProgressTarget => total == 0 ? 0 : succeeded ? 1 : Math.Min(.995, (double)results.Count / total);
+
+    private void ProgressSizeChanged(object sender, SizeChangedEventArgs e) => DrawProgress();
+
+    private void DrawProgress()
+    {
+        if (ProgressFill is null || ProgressLight is null) return;
+        var animate = SystemParameters.ClientAreaAnimation;
+        ProgressFill.Width = ProgressTrack.ActualWidth * (animate ? motion.Position : ProgressTarget);
+        ProgressLight.Opacity = animate && active is not null ? 1 : 0;
+        var travel = ProgressFill.Width + ProgressLight.Width;
+        LightShift.X = travel * ((motionClock.Elapsed.TotalSeconds / 1.65) % 1) - ProgressLight.Width;
     }
 
     private bool FilterResult(object entry)
@@ -259,11 +346,11 @@ public partial class MainWindow : Window
     private void UpdateResults()
     {
         var visible = ResultsList.Items.Count;
-        Showing.Text = visible.ToString("N0");
+        Showing.Text = visible == 1 ? "1 result" : $"{visible:N0} results";
         Export.IsEnabled = visible > 0;
         Empty.Visibility = visible == 0 ? Visibility.Visible : Visibility.Collapsed;
         Empty.Text = active is not null ? "Checking sites. Matching results will appear here."
-            : total == 0 ? "Verified and uncertain matches will appear here."
+            : total == 0 ? "Account matches will appear here."
             : "No results match the current filters.";
     }
 
@@ -271,8 +358,13 @@ public partial class MainWindow : Window
     {
         if (sender is not FrameworkContentElement { DataContext: Result { Url: { } path } }
             || !Uri.TryCreate(path, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) return;
-        try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
-        catch (Win32Exception) { InputHint.Text = "Atlas could not open your default browser."; }
+        OpenInBrowser(uri);
+    }
+
+    private void OpenInBrowser(Uri uri)
+    {
+        try { openExternal(uri); }
+        catch (Win32Exception) { ShowNotice("Atlas could not open your default browser."); }
     }
 
     private void ExportClick(object sender, RoutedEventArgs e)
@@ -284,11 +376,11 @@ public partial class MainWindow : Window
         try
         {
             WriteExport(dialog.FileName, snapshot, json: dialog.FilterIndex == 2);
-            InputHint.Text = snapshot.Length == 1 ? "Exported 1 displayed result." : $"Exported {snapshot.Length:N0} displayed results.";
+            ShowNotice(snapshot.Length == 1 ? "Exported 1 result." : $"Exported {snapshot.Length:N0} results.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            InputHint.Text = "Atlas could not write to that location.";
+            ShowNotice("Atlas could not write to that location.");
         }
     }
 
@@ -313,51 +405,6 @@ public partial class MainWindow : Window
         return "\"" + value.Replace("\"", "\"\"") + "\"";
     }
 
-    private void SettingsClick(object sender, RoutedEventArgs e)
-    {
-        var (panel, dialog) = CreateDialog("Settings", 420);
-        var adults = new CheckBox { Content = "Include adult sites", IsChecked = settings.AdultSites, Margin = new(0, 0, 0, 12) };
-        var remember = new CheckBox { Content = "Save search history on this PC", IsChecked = settings.RememberHistory, Margin = new(0, 0, 0, 15) };
-        panel.Children.Add(adults);
-        panel.Children.Add(remember);
-        panel.Children.Add(new TextBlock { Text = "Timeout per request", Margin = new(0, 0, 0, 5) });
-        var timeout = new ComboBox { Height = 33, Width = 160, HorizontalAlignment = HorizontalAlignment.Left,
-            Margin = new(0, 0, 0, 17), ItemsSource = new[] { 5, 10, 15, 25 }.Select(seconds => $"{seconds} seconds").ToArray() };
-        timeout.SelectedItem = $"{settings.TimeoutSeconds} seconds";
-        System.Windows.Automation.AutomationProperties.SetName(timeout, "Timeout per request");
-        panel.Children.Add(timeout);
-        panel.Children.Add(new TextBlock { Text = "Settings apply to the next search. Atlas stores history in your Windows user profile.",
-            Foreground = (System.Windows.Media.Brush)FindResource("Soft"), TextWrapping = TextWrapping.Wrap, Margin = new(0, 0, 0, 16) });
-        var save = new Button { Content = "Save settings", IsDefault = true, Style = (Style)FindResource("Primary"), HorizontalAlignment = HorizontalAlignment.Right };
-        save.Click += (_, _) =>
-        {
-            var seconds = int.Parse((timeout.SelectedItem as string ?? "10").Split(' ')[0], CultureInfo.InvariantCulture);
-            settings = new SearchSettings(adults.IsChecked == true, remember.IsChecked == true, seconds);
-            SaveLocal("settings.json", settings);
-            dialog.Close();
-            RefreshFooter();
-        };
-        var attribution = new TextBlock { Margin = new(0, 0, 0, 13) };
-        AddAttribution("WhatsMyName data", "https://github.com/WebBreacher/WhatsMyName");
-        attribution.Inlines.Add("  /  ");
-        AddAttribution("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/");
-        panel.Children.Add(attribution);
-        panel.Children.Add(save);
-
-        void AddAttribution(string label, string address)
-        {
-            var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(label))
-                { NavigateUri = new Uri(address), Foreground = (System.Windows.Media.Brush)FindResource("Accent") };
-            link.RequestNavigate += (_, args) =>
-            {
-                try { Process.Start(new ProcessStartInfo(args.Uri.AbsoluteUri) { UseShellExecute = true }); }
-                catch (Win32Exception) { }
-            };
-            attribution.Inlines.Add(link);
-        }
-        dialog.ShowDialog();
-    }
-
     private void HistoryClick(object sender, RoutedEventArgs e)
     {
         var (panel, dialog) = CreateDialog("Search history", 600);
@@ -376,9 +423,9 @@ public partial class MainWindow : Window
         reuse.Click += (_, _) =>
         {
             if (list.SelectedItem is not HistoryItem item || active is not null) return;
-            Query.Text = item.Query;
+            Entries.Restore(item.Query);
             dialog.Close();
-            Query.Focus();
+            Entries.FocusInput();
         };
         clear.Click += (_, _) =>
         {
@@ -400,6 +447,13 @@ public partial class MainWindow : Window
         actions.Children.Add(clear);
         actions.Children.Add(reuse);
         panel.Children.Add(actions);
+        var remember = new CheckBox { Content = "Save future account searches", IsChecked = preferences.RememberHistory, Margin = new(0, 12, 0, 0) };
+        remember.Click += (_, _) =>
+        {
+            preferences = new HistoryPreferences(remember.IsChecked == true);
+            SaveLocal("history-preferences.json", preferences);
+        };
+        panel.Children.Add(remember);
         dialog.ShowDialog();
     }
 
@@ -453,11 +507,10 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            InputHint.Text = "Atlas could not save local settings or history.";
+            ShowNotice("Atlas could not save local search history.");
         }
     }
 
-    private void RefreshFooter() => Footer.Text = $"{EnabledSites().Count():N0} sites available  /  Local processing";
     private void MinimizeClick(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
     private void MaximizeClick(object sender, RoutedEventArgs e) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
     private void CloseClick(object sender, RoutedEventArgs e) => Close();
@@ -467,6 +520,7 @@ public partial class MainWindow : Window
         closing = true;
         active?.Cancel();
         timer.Stop();
+        noticeTimer.Stop();
         client.Dispose();
         base.OnClosed(e);
     }

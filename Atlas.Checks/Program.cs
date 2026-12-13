@@ -5,6 +5,8 @@ using System.Net.Http;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 using Atlas;
 
 internal static class Program
@@ -19,6 +21,7 @@ internal static class Program
         try
         {
             EngineChecks().GetAwaiter().GetResult();
+            ExperienceChecks();
             if (args.Contains("--desktop")) DesktopChecks();
             return 0;
         }
@@ -33,8 +36,9 @@ internal static class Program
     {
         var catalog = Catalog.Load();
         Assert(catalog.Count == 691 && catalog.Any(site => site.Name == "osu!" && !site.HasSignature), "both provided catalog files");
-        Assert(catalog.Count(site => site.IsAvailable) == 682, "enabled catalog including adult sites");
-        Assert(catalog.Count(site => site.IsAvailable && !site.IsAdult) == 643, "default catalog excludes adult sites");
+        Assert(catalog.Count(site => site.IsAvailable) == 682, "all supported sites enabled");
+        Assert(catalog.Count(site => site.IsAvailable && new Result(site.Name, site.Category, Account, Verdict.Verified, "").IsAdult) == 39,
+            "adult-content labeling");
         var terms = SearchTerms.Parse($"{Account}, {Account.ToUpperInvariant()} {Email} ! !");
         Assert(terms.Usernames.SequenceEqual([Account]) && terms.Emails.SequenceEqual([Email]) && terms.Skipped == 2, "term parsing");
 
@@ -69,6 +73,36 @@ internal static class Program
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         await LoopbackCheck();
         Console.WriteLine("Passed catalog, parsing, verification, controls, redirects, challenges, POST, Gravatar, timeouts, cancellation and loopback HTTP.");
+    }
+
+    private static void ExperienceChecks()
+    {
+        var motion = new ProgressMotion();
+        motion.Reset(0);
+        for (var frame = 1; frame <= 180; frame++)
+        {
+            var before = motion.Position;
+            var completed = frame switch { < 5 => 0, < 25 => frame * 20, < 140 => 636, < 180 => 642, _ => 644 };
+            motion.Advance(completed, 644, running: true, succeeded: false, seconds: frame / 30d);
+            Assert(motion.Position >= before && motion.Position - before < .15, "smooth monotonic steps during a burst and slow tail");
+            Assert(motion.Position < 1 && motion.Position <= completed / 644d + .00001, "visual position stays under actual completion");
+        }
+        for (var frame = 181; frame <= 220; frame++)
+            motion.Advance(644, 644, running: false, succeeded: true, seconds: frame / 30d);
+        Assert(motion.Position == 1, "visual position reaches full width after completion");
+
+        var google = PublicSearch.CreateUrl("atlas+audit@example.test", SearchProvider.Google);
+        Assert(google.Host == "www.google.com" && Uri.UnescapeDataString(google.Query) == "?q=\"atlas+audit@example.test\"",
+            "Google opens an exact entry without corrupting email punctuation");
+        foreach (var category in DocumentCategory.All)
+        {
+            var bing = PublicSearch.CreateUrl(Account, SearchProvider.Bing, category);
+            var query = Uri.UnescapeDataString(bing.Query);
+            Assert(bing.Host == "www.bing.com" && query.StartsWith($"?q=\"{Account}\" ")
+                && category.Extensions.All(extension => query.Contains($"filetype:{extension}")), category.Name);
+        }
+        Assert(!SearchTerms.IsEntry("hello\"OR@example.test"), "a pasted address cannot break quoted public search terms");
+        Console.WriteLine("Passed adaptive burst and tail progress, public search URL encoding, and all seven document categories.");
     }
 
     private static async Task LoopbackCheck()
@@ -110,31 +144,69 @@ internal static class Program
             var app = new App();
             app.InitializeComponent();
             var client = new HttpClient(new ProfileServer());
-            var window = new MainWindow([Rule("profile"), Rule("delayed"), Rule("rate")], client, directory.FullName)
+            var opened = new List<Uri>();
+            var window = new MainWindow([Rule("profile"), Rule("delayed"), Rule("rate") with { Category = "xx NSFW xx" }],
+                client, directory.FullName, opened.Add)
                 { Title = "Atlas — controlled QA" };
             Exception? failure = null;
             window.Loaded += async (_, _) =>
             {
                 try
                 {
-                    var query = (TextBox)window.FindName("Query");
+                    var entries = (EntryBox)window.FindName("Entries");
+                    var query = (TextBox)entries.FindName("Query");
+                    var chips = (WrapPanel)entries.FindName("Chips");
                     var label = (TextBlock)window.FindName("ProgressLabel");
                     var fill = (Border)window.FindName("ProgressFill");
+                    var track = (Grid)window.FindName("ProgressTrack");
+                    var checks = (TextBlock)window.FindName("Checked");
+                    var tabs = (TabControl)window.FindName("ResultsTabs");
+
                     query.Text = Account;
+                    query.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(query)!, 0, Key.Enter)
+                        { RoutedEvent = UIElement.KeyDownEvent });
+                    Assert(query.Text == "" && entries.Values.SequenceEqual([Account]), "Enter commits a chip");
+                    var pasted = new DataObject(DataFormats.UnicodeText, $"{Account.ToUpperInvariant()}, {Email}, other-atlas");
+                    query.RaiseEvent(new DataObjectPastingEventArgs(pasted, false, DataFormats.UnicodeText));
+                    Assert(entries.Values.SequenceEqual([Account, Email, "other-atlas"]), "comma paste creates chips and suppresses duplicates");
+                    var remove = ((StackPanel)((Border)chips.Children[2]).Child).Children.OfType<Button>().Single();
+                    remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert(entries.Values.SequenceEqual([Account, Email]), "removing a chip updates the search immediately");
+                    await Until(() => chips.Children.Count == 2);
+
+                    tabs.SelectedItem = window.FindName("MentionsTab");
+                    ((ComboBox)window.FindName("WebTerm")).SelectedItem = Email;
+                    ((Button)window.FindName("GoogleSearch")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert(opened.Count == 1 && opened[0] == PublicSearch.CreateUrl(Email, SearchProvider.Google),
+                        "Web Mentions opens the selected entry with the selected provider");
+                    tabs.SelectedItem = window.FindName("DocumentsTab");
+                    ((ComboBox)window.FindName("DocumentProvider")).SelectedItem = SearchProvider.Bing;
+                    var options = (ItemsControl)window.FindName("DocumentOptions");
+                    await Until(() => options.ItemContainerGenerator.ContainerFromIndex(1) is not null);
+                    var documentButton = FindButton(options.ItemContainerGenerator.ContainerFromIndex(1));
+                    documentButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert(opened.Count == 2 && opened[1] == PublicSearch.CreateUrl(Account, SearchProvider.Bing, DocumentCategory.All[1]),
+                        "Documents opens the chosen file category through Bing");
+
+                    entries.Restore(Account);
+                    Assert(chips.Children.Count == 0 && query.Text == Account, "single entry can be scanned straight from the field");
                     var first = window.StartSearch();
-                    await Until(() => fill.ActualWidth > 0 && ((TextBlock)window.FindName("Percent")).Text == "66%");
+                    Assert(tabs.SelectedItem == window.FindName("AccountsTab"), "account scan returns to Accounts");
+                    await Until(() => fill.ActualWidth > 0 && checks.Text == "2 / 3");
                     var initialWidth = fill.ActualWidth;
-                    await Until(() => fill.ActualWidth > initialWidth);
+                    if (SystemParameters.ClientAreaAnimation) await Until(() => fill.ActualWidth > initialWidth);
+                    Assert(fill.ActualWidth < track.ActualWidth, "bar stays below full width during a slow check");
                     window.Width = 810;
                     await Until(() => window.ActualWidth < 830);
                     Assert(label.Text.Contains("remaining"), "slow check communicates active progress");
                     await first;
-                    Assert(label.Text == "Search complete" && ((TextBlock)window.FindName("Percent")).Text == "100%", "completion progress");
-                    Assert(((TextBlock)window.FindName("Verified")).Text == "2", "verified counter");
+                    await Until(() => fill.Width == track.ActualWidth);
+                    Assert(label.Text.StartsWith("Complete") && checks.Text == "3 / 3", "completion progress and count");
                     var list = (ListBox)window.FindName("ResultsList");
                     Assert(list.Items.Count == 2, "matches filter");
                     ((ComboBox)window.FindName("Filter")).SelectedIndex = 3;
                     Assert(list.Items.Count == 3, "all checks filter");
+                    Assert(list.Items.Cast<Result>().Single(result => result.Site == "rate").IsAdult, "adult result marked in the Accounts table");
                     ((TextBox)window.FindName("ResultQuery")).Text = "rate";
                     Assert(list.Items.Count == 1, "site filter");
                     ((TextBox)window.FindName("ResultQuery")).Clear();
@@ -150,12 +222,12 @@ internal static class Program
                         "JSON export includes result classifications");
 
                     var second = window.StartSearch();
-                    await Until(() => ((TextBlock)window.FindName("Percent")).Text == "66%");
+                    await Until(() => checks.Text == "2 / 3");
                     ((Button)window.FindName("Cancel")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     await second;
-                    Assert(label.Text == "Search cancelled" && ((TextBlock)window.FindName("Percent")).Text == "66%", "cancel keeps partial progress");
+                    Assert(label.Text == "Search cancelled" && checks.Text == "2 / 3", "cancel keeps partial progress");
                     Assert(((Button)window.FindName("Start")).IsEnabled && File.Exists(Path.Combine(directory.FullName, "history.json")), "retry and local history");
-                    Console.WriteLine("Passed desktop progress animation, resizing during scan, counters, filters, CSV and JSON exports, partial cancellation and local history.");
+                    Console.WriteLine("Passed desktop entry chips, browser routing, account progress, resizing, adult labels, filters, CSV and JSON exports, cancellation and history.");
                 }
                 catch (Exception ex) { failure = ex; }
                 finally
@@ -167,6 +239,14 @@ internal static class Program
             if (failure is not null) throw failure;
         }
         finally { directory.Delete(recursive: true); }
+    }
+
+    private static Button? FindButton(DependencyObject element)
+    {
+        if (element is Button button) return button;
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
+            if (FindButton(VisualTreeHelper.GetChild(element, i)) is { } child) return child;
+        return null;
     }
 
     private static async Task Until(Func<bool> condition)

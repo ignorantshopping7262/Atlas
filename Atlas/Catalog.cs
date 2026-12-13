@@ -21,7 +21,6 @@ internal sealed record Site(
     [property: JsonPropertyName("valid")] bool? Valid = null)
 {
     public bool HasSignature => ExistsCode > 0 && MissingCode > 0 && !string.IsNullOrEmpty(ExistsText);
-    public bool IsAdult => Category.Contains("NSFW", StringComparison.OrdinalIgnoreCase);
     public bool IsAvailable => Valid != false && Category != "archived"
         && (Address + Post).Contains("{account}") && (HasSignature || ExistsCode == 0);
     public string Adjust(string term) => Strip is null ? term : string.Concat(term.Where(c => !Strip.Contains(c)));
@@ -52,16 +51,23 @@ internal static class Catalog
 internal sealed record SearchTerms(string[] Usernames, string[] Emails, int Skipped)
 {
     private static readonly Regex Username = new(@"\A[A-Za-z0-9._-]{3,64}\z", RegexOptions.CultureInvariant);
-    private static readonly Regex Email = new(@"\A[^@\s]+@[^@\s]+\.[^@\s]+\z", RegexOptions.CultureInvariant);
+    private static readonly Regex Email = new(@"\A[^@\s\p{C}"",;“”]+@[^@\s\p{C}"",;“”]+\.[^@\s\p{C}"",;“”]+\z", RegexOptions.CultureInvariant);
+
+    public static IEnumerable<string> Split(string input) =>
+        Regex.Split(input.Trim(), @"[,;\s]+").Where(value => value.Length > 0);
+
+    public static bool IsEntry(string text) => IsUsername(text) || IsEmail(text);
+
+    private static bool IsEmail(string text) => text.Length <= 254 && Email.IsMatch(text);
 
     public static SearchTerms Parse(string input)
     {
         var usernames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var emails = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var skipped = 0;
-        foreach (var token in Regex.Split(input.Trim(), @"[,;\s]+").Where(value => value.Length > 0))
+        foreach (var token in Split(input))
         {
-            if (token.Length <= 254 && Email.IsMatch(token))
+            if (IsEmail(token))
             {
                 emails.Add(token);
                 var local = token[..token.IndexOf('@')];
