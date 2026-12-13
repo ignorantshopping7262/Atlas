@@ -138,6 +138,16 @@ internal static class Program
                     ((TextBox)window.FindName("ResultQuery")).Text = "rate";
                     Assert(list.Items.Count == 1, "site filter");
                     ((TextBox)window.FindName("ResultQuery")).Clear();
+                    var snapshot = list.Items.Cast<Result>().ToArray();
+                    var csv = Path.Combine(directory.FullName, "results.csv");
+                    var json = Path.Combine(directory.FullName, "results.json");
+                    MainWindow.WriteExport(csv, snapshot, json: false);
+                    MainWindow.WriteExport(json, snapshot, json: true);
+                    Assert(File.ReadAllLines(csv).Length == 4 && File.ReadAllText(csv).Contains("https://fixture.test"),
+                        "CSV export contains three result rows and profile URLs");
+                    using var exported = System.Text.Json.JsonDocument.Parse(File.ReadAllText(json));
+                    Assert(exported.RootElement.GetArrayLength() == 3 && exported.RootElement[0].GetProperty("Verdict").GetString() == "Verified",
+                        "JSON export includes result classifications");
 
                     var second = window.StartSearch();
                     await Until(() => ((TextBlock)window.FindName("Percent")).Text == "66%");
@@ -145,7 +155,7 @@ internal static class Program
                     await second;
                     Assert(label.Text == "Search cancelled" && ((TextBlock)window.FindName("Percent")).Text == "66%", "cancel keeps partial progress");
                     Assert(((Button)window.FindName("Start")).IsEnabled && File.Exists(Path.Combine(directory.FullName, "history.json")), "retry and local history");
-                    Console.WriteLine("Passed desktop progress animation, resizing during scan, counters, filters, partial cancellation and local history.");
+                    Console.WriteLine("Passed desktop progress animation, resizing during scan, counters, filters, CSV and JSON exports, partial cancellation and local history.");
                 }
                 catch (Exception ex) { failure = ex; }
                 finally

@@ -48,6 +48,7 @@ public partial class MainWindow : Window
         this.client = client;
         this.dataFolder = dataFolder;
         InitializeComponent();
+        VersionLabel.Text = $"Atlas {typeof(App).Assembly.GetName().Version?.ToString(3)}";
         settings = ReadLocal("settings.json", new SearchSettings(false, true, 10));
         history = ReadLocal<List<HistoryItem>>("history.json", []);
         view = CollectionViewSource.GetDefaultView(results);
@@ -147,7 +148,8 @@ public partial class MainWindow : Window
             if (!closing)
             {
                 Render();
-                if (unavailable > 0 && !fault) InputHint.Text += $" {unavailable:N0} checks were unavailable.";
+                if (!fault && unavailable > 0)
+                    InputHint.Text += unavailable == 1 ? " 1 check was unavailable." : $" {unavailable:N0} checks were unavailable.";
                 Start.IsEnabled = Query.IsEnabled = true;
                 Cancel.IsEnabled = false;
                 Activity.BeginAnimation(OpacityProperty, null);
@@ -281,22 +283,28 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog(this) != true) return;
         try
         {
-            if (dialog.FilterIndex == 2)
-                File.WriteAllText(dialog.FileName, JsonSerializer.Serialize(snapshot, new JsonSerializerOptions
-                { WriteIndented = true, Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } }));
-            else
-            {
-                using var output = new StreamWriter(dialog.FileName, false, new UTF8Encoding(true));
-                output.WriteLine("Site,Category,Search term,Status,Evidence,URL");
-                foreach (var result in snapshot)
-                    output.WriteLine(string.Join(",", new[] { result.Site, result.Category, result.Term, result.Status, result.Detail, result.Url ?? "" }.Select(CsvCell)));
-            }
-            InputHint.Text = $"Exported {snapshot.Length:N0} displayed results.";
+            WriteExport(dialog.FileName, snapshot, json: dialog.FilterIndex == 2);
+            InputHint.Text = snapshot.Length == 1 ? "Exported 1 displayed result." : $"Exported {snapshot.Length:N0} displayed results.";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             InputHint.Text = "Atlas could not write to that location.";
         }
+    }
+
+    internal static void WriteExport(string fileName, Result[] snapshot, bool json)
+    {
+        if (json)
+        {
+            File.WriteAllText(fileName, JsonSerializer.Serialize(snapshot, new JsonSerializerOptions
+            { WriteIndented = true, Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } }));
+            return;
+        }
+
+        using var output = new StreamWriter(fileName, false, new UTF8Encoding(true));
+        output.WriteLine("Site,Category,Search term,Status,Evidence,URL");
+        foreach (var result in snapshot)
+            output.WriteLine(string.Join(",", new[] { result.Site, result.Category, result.Term, result.Status, result.Detail, result.Url ?? "" }.Select(CsvCell)));
     }
 
     private static string CsvCell(string value)
