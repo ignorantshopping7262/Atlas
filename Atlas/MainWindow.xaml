@@ -1,0 +1,214 @@
+<Window x:Class="Atlas.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore"
+        Title="Atlas" Icon="Atlas.ico" Width="1180" Height="810" MinWidth="760" MinHeight="620"
+        WindowStyle="None" ResizeMode="CanResize" WindowStartupLocation="CenterScreen"
+        FontFamily="Segoe UI" FontSize="13" Foreground="{StaticResource Ink}" Background="{StaticResource Background}"
+        UseLayoutRounding="True" SnapsToDevicePixels="True">
+  <shell:WindowChrome.WindowChrome>
+    <shell:WindowChrome CaptionHeight="47" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0"/>
+  </shell:WindowChrome.WindowChrome>
+  <Window.Resources><BooleanToVisibilityConverter x:Key="LinkVisibility"/>
+    <Style x:Key="MetricValue" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="Consolas"/><Setter Property="FontSize" Value="24"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style x:Key="RowText" TargetType="TextBlock">
+      <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style x:Key="ResultStatus" TargetType="TextBlock" BasedOn="{StaticResource RowText}">
+      <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="{StaticResource Soft}"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Status}" Value="Verified"><Setter Property="Foreground" Value="{StaticResource Accent}"/></DataTrigger>
+        <DataTrigger Binding="{Binding NeedsReview}" Value="True"><Setter Property="Foreground" Value="{StaticResource Warn}"/></DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <DataTemplate x:Key="ResultRow">
+      <Border BorderBrush="{StaticResource Outline}" BorderThickness="0,0,0,1" Padding="16,0">
+        <Grid Height="42">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="1.25*"/><ColumnDefinition Width=".85*"/><ColumnDefinition Width="108"/>
+            <ColumnDefinition Width="2.1*"/><ColumnDefinition Width="56"/>
+          </Grid.ColumnDefinitions>
+          <TextBlock Text="{Binding Site}" Style="{StaticResource RowText}" FontWeight="SemiBold" ToolTip="{Binding Site}" Margin="0,0,8,0"/>
+          <TextBlock Grid.Column="1" Text="{Binding Term}" Style="{StaticResource RowText}" Foreground="{StaticResource Soft}" ToolTip="{Binding Term}" Margin="0,0,8,0"/>
+          <TextBlock Grid.Column="2" Text="{Binding Status}" Style="{StaticResource ResultStatus}"/>
+          <TextBlock Grid.Column="3" Text="{Binding Detail}" Style="{StaticResource RowText}" Foreground="{StaticResource Soft}" ToolTip="{Binding Detail}" Margin="0,0,10,0"/>
+          <TextBlock Grid.Column="4" HorizontalAlignment="Right" Visibility="{Binding HasLink, Converter={StaticResource LinkVisibility}}">
+            <Hyperlink Foreground="{StaticResource Accent}" ToolTip="{Binding Url}" Click="OpenProfile">Open</Hyperlink>
+          </TextBlock>
+        </Grid>
+      </Border>
+    </DataTemplate>
+  </Window.Resources>
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="48"/><RowDefinition Height="*"/><RowDefinition Height="32"/>
+    </Grid.RowDefinitions>
+    <Border BorderBrush="{StaticResource Outline}" BorderThickness="0,0,0,1" Background="{StaticResource Panel}">
+      <Grid Margin="24,0,9,0">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <Path Data="{StaticResource Logo}" Stroke="{StaticResource Accent}" StrokeThickness="2.2" StrokeLineJoin="Round" Stretch="Uniform" Width="21" Height="21"/>
+          <TextBlock Text="ATLAS" FontSize="15" FontWeight="Bold" Margin="11,0,0,0"/>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+          <Button Content="History" Click="HistoryClick" Margin="0,0,6,0" MinHeight="30"/>
+          <Button Content="Settings" Click="SettingsClick" Margin="0,0,14,0" MinHeight="30"/>
+          <Button Style="{StaticResource ChromeButton}" Click="MinimizeClick" automation:AutomationProperties.Name="Minimize">
+            <Path Data="M0,0 L10,0" Stroke="{StaticResource Ink}"/>
+          </Button>
+          <Button Style="{StaticResource ChromeButton}" Click="MaximizeClick" automation:AutomationProperties.Name="Maximize or restore">
+            <Path x:Name="MaxIcon" Data="M0,0 H9 V9 H0 Z" Stroke="{StaticResource Ink}"/>
+          </Button>
+          <Button Style="{StaticResource ChromeButton}" Click="CloseClick" automation:AutomationProperties.Name="Close">
+            <Path Data="M0,0 L9,9 M9,0 L0,9" Stroke="{StaticResource Ink}"/>
+          </Button>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <Grid Grid.Row="1" Margin="32,18,32,14">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
+      </Grid.RowDefinitions>
+      <Grid Margin="0,0,0,17">
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Text="Find your public accounts" FontSize="34" FontWeight="SemiBold"/>
+          <TextBlock Text="Check where your usernames appear across the public web." Foreground="{StaticResource Soft}" Margin="1,4,0,0"/>
+        </StackPanel>
+        <Viewbox Width="110" Height="65" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,11,0" IsHitTestVisible="False">
+          <Canvas Width="116" Height="72">
+            <Path Data="M9,61 H108 M20,51 H97 M29,41 H87 M39,31 H77 M48,21 H68 M58,9 V67" Stroke="#173439" StrokeThickness="1"/>
+            <Path Data="M15,61 L58,9 101,61 M32,61 L58,29 84,61 M58,56 L63,61 58,66 53,61 Z" Stroke="#218692" StrokeThickness="1"/>
+            <Path Data="M0,61 H7 M109,61 H116 M58,3 V7" Stroke="#00E5FF" StrokeThickness="1"/>
+          </Canvas>
+        </Viewbox>
+      </Grid>
+      <Border Grid.Row="1" Background="{StaticResource Panel}" BorderBrush="{StaticResource Outline}" BorderThickness="1"
+              CornerRadius="8" Padding="17,12,17,13">
+        <StackPanel>
+          <TextBlock Style="{StaticResource Caption}" Text="USERNAME OR EMAIL" Margin="0,0,0,7"/>
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Grid Height="40">
+              <TextBox x:Name="Query" MaxLength="2000" FontSize="15" TextChanged="QueryChanged" KeyDown="QueryKeyDown"
+                       automation:AutomationProperties.Name="Username or email"/>
+              <TextBlock x:Name="Placeholder" Text="e.g. your_username" FontSize="14" Foreground="{StaticResource Muted}" Margin="13,0,0,0" IsHitTestVisible="False"/>
+            </Grid>
+            <Button x:Name="Start" Grid.Column="1" Content="Start search" Style="{StaticResource Primary}" MinWidth="113" Margin="9,0,0,0" Click="StartClick"/>
+            <Button x:Name="Cancel" Grid.Column="2" Content="Cancel" MinWidth="76" Margin="8,0,0,0" IsEnabled="False" Click="CancelClick"/>
+          </Grid>
+          <TextBlock x:Name="InputHint" Text="Separate multiple entries with commas. For emails, Atlas checks the username part and sends a hash to Gravatar." Foreground="{StaticResource Soft}" FontSize="11.5" Margin="0,7,0,0" TextWrapping="Wrap"/>
+        </StackPanel>
+      </Border>
+
+      <Border Grid.Row="2" Background="{StaticResource Panel}" BorderBrush="{StaticResource Outline}" BorderThickness="1"
+              CornerRadius="8" Padding="17,12,17,13" Margin="0,12,0,16">
+        <StackPanel>
+          <DockPanel LastChildFill="True">
+            <TextBlock x:Name="Percent" DockPanel.Dock="Right" Text="0%" Style="{StaticResource Caption}" Foreground="{StaticResource Accent}"/>
+            <StackPanel Orientation="Horizontal">
+              <Ellipse x:Name="Activity" Width="7" Height="7" Fill="{StaticResource Muted}" Margin="0,0,8,0"/>
+              <TextBlock x:Name="ProgressLabel" Text="Ready to search" FontWeight="SemiBold" automation:AutomationProperties.LiveSetting="Polite"/>
+            </StackPanel>
+          </DockPanel>
+          <Grid Height="5" Margin="0,9,0,11" ClipToBounds="True">
+            <Border Background="#202527" CornerRadius="2.5"/>
+            <Border x:Name="ProgressFill" Background="{StaticResource Accent}" CornerRadius="2.5" Width="0" HorizontalAlignment="Left">
+              <Border.Effect><DropShadowEffect Color="#00E5FF" BlurRadius="9" ShadowDepth="0" Opacity=".45"/></Border.Effect>
+            </Border>
+            <Grid x:Name="ProgressTrack" SizeChanged="ProgressSizeChanged"/>
+          </Grid>
+          <UniformGrid Columns="4">
+            <StackPanel><TextBlock x:Name="Checked" Text="0 / 0" Style="{StaticResource MetricValue}"/><TextBlock Text="CHECKS COMPLETED" Style="{StaticResource Caption}"/></StackPanel>
+            <StackPanel><TextBlock x:Name="Verified" Text="0" Style="{StaticResource MetricValue}" Foreground="{StaticResource Accent}"/><TextBlock Text="VERIFIED" Style="{StaticResource Caption}"/></StackPanel>
+            <StackPanel><TextBlock x:Name="Uncertain" Text="0" Style="{StaticResource MetricValue}" Foreground="{StaticResource Warn}"/><TextBlock Text="NEEDS REVIEW" Style="{StaticResource Caption}"/></StackPanel>
+            <StackPanel><TextBlock x:Name="Elapsed" Text="00:00" Style="{StaticResource MetricValue}"/><TextBlock Text="ELAPSED" Style="{StaticResource Caption}"/></StackPanel>
+          </UniformGrid>
+        </StackPanel>
+      </Border>
+
+      <Grid Grid.Row="3">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <DockPanel Margin="0,0,0,8">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Grid Width="125" Margin="0,0,7,0">
+              <TextBox x:Name="ResultQuery" TextChanged="FilterChanged" ToolTip="Filter by site, category or search term" automation:AutomationProperties.Name="Filter results"/>
+              <TextBlock Text="Filter results" Foreground="{StaticResource Muted}" Margin="12,0,0,0" IsHitTestVisible="False">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding Text, ElementName=ResultQuery}" Value="">
+                        <Setter Property="Visibility" Value="Visible"/>
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
+            </Grid>
+            <ComboBox x:Name="Filter" Width="117" Margin="0,0,7,0" SelectionChanged="FilterChanged" automation:AutomationProperties.Name="Result status">
+              <ComboBoxItem Content="Matches"/><ComboBoxItem Content="Verified"/><ComboBoxItem Content="Needs review"/>
+              <ComboBoxItem Content="All checks"/><ComboBoxItem Content="Unavailable"/>
+            </ComboBox>
+            <ComboBox x:Name="Sort" Width="110" Margin="0,0,7,0" SelectionChanged="SortChanged" automation:AutomationProperties.Name="Result sort order">
+              <ComboBoxItem Content="Best match"/><ComboBoxItem Content="Site A–Z"/><ComboBoxItem Content="Term A–Z"/><ComboBoxItem Content="Category"/>
+            </ComboBox>
+            <Button x:Name="Export" Content="Export" Click="ExportClick" IsEnabled="False"/>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Text="Results" FontSize="19" FontWeight="SemiBold"/>
+            <TextBlock x:Name="Showing" Text="0" Style="{StaticResource Caption}" Margin="10,2,0,0"/>
+          </StackPanel>
+        </DockPanel>
+        <Border Grid.Row="1" Background="{StaticResource Panel}" BorderBrush="{StaticResource Outline}" BorderThickness="1" CornerRadius="7">
+          <Grid>
+            <Grid.RowDefinitions><RowDefinition Height="30"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+            <Border BorderBrush="{StaticResource Outline}" BorderThickness="0,0,0,1" Padding="16,0,30,0">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="1.25*"/><ColumnDefinition Width=".85*"/><ColumnDefinition Width="108"/><ColumnDefinition Width="2.1*"/><ColumnDefinition Width="56"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="SITE" Style="{StaticResource Caption}"/><TextBlock Grid.Column="1" Text="SEARCH TERM" Style="{StaticResource Caption}"/>
+                <TextBlock Grid.Column="2" Text="STATUS" Style="{StaticResource Caption}"/><TextBlock Grid.Column="3" Text="EVIDENCE" Style="{StaticResource Caption}"/>
+              </Grid>
+            </Border>
+            <ListBox x:Name="ResultsList" Grid.Row="1" ItemTemplate="{StaticResource ResultRow}" Foreground="{StaticResource Ink}" Background="Transparent" BorderThickness="0"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                     VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                     automation:AutomationProperties.Name="Search results">
+              <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem">
+                  <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="0"/>
+                  <Setter Property="Template">
+                    <Setter.Value>
+                      <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Row" Background="Transparent"><ContentPresenter/></Border>
+                        <ControlTemplate.Triggers>
+                          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="#151D20"/></Trigger>
+                          <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="#14282D"/></Trigger>
+                        </ControlTemplate.Triggers>
+                      </ControlTemplate>
+                    </Setter.Value>
+                  </Setter>
+                </Style>
+              </ListBox.ItemContainerStyle>
+            </ListBox>
+            <TextBlock x:Name="Empty" Grid.Row="1" HorizontalAlignment="Center" TextAlignment="Center"
+                       Text="Verified and uncertain matches will appear here." Foreground="{StaticResource Soft}" IsHitTestVisible="False"/>
+          </Grid>
+        </Border>
+      </Grid>
+    </Grid>
+
+    <Border Grid.Row="2" BorderBrush="{StaticResource Outline}" BorderThickness="0,1,0,0">
+      <DockPanel Margin="32,0">
+        <TextBlock DockPanel.Dock="Right" Text="Atlas 1.0" Style="{StaticResource Caption}" Foreground="{StaticResource Muted}"/>
+        <TextBlock x:Name="Footer" Style="{StaticResource Caption}"/>
+      </DockPanel>
+    </Border>
+  </Grid>
+</Window>
