@@ -7,11 +7,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationIcon>Atlas.ico</ApplicationIcon>
     <DebugType>embedded</DebugType>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <Description>Atlas public account finder</Description>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Data/*" />
     <Resource Include="Atlas.ico" />
   </ItemGroup>
 </Project>

@@ -19,11 +19,8 @@ namespace Atlas;
 
 public partial class MainWindow : Window
 {
-    public const string PrivacySummary =
-        "Atlas checks sites directly and processes results on this PC. Email searches send a SHA-256 hash to Gravatar and check the part before @ as a username. Web and document searches share the selected entry with the search provider you open in your browser. Results can include adult sites. Profile matches and public mentions do not prove ownership. Saved account searches stay on this PC.";
     private readonly IReadOnlyList<Site> catalog;
     private readonly HttpClient client;
-    private readonly Action<Uri> openExternal;
     private readonly ObservableCollection<Result> results = [];
     private readonly ConcurrentQueue<Result> pending = new();
     private readonly Stopwatch clock = new();
@@ -31,6 +28,8 @@ public partial class MainWindow : Window
     private readonly ProgressMotion motion = new();
     private readonly DispatcherTimer timer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(32) };
     private readonly DispatcherTimer noticeTimer = new() { Interval = TimeSpan.FromSeconds(4) };
+    private readonly DispatcherTimer publicSearchTimer = new() { Interval = TimeSpan.FromMilliseconds(650) };
+    private readonly Dictionary<PublicResultsView, Uri> requestedResults = new();
     private readonly ICollectionView view;
     private readonly string dataFolder;
     private CancellationTokenSource? active;
@@ -50,12 +49,11 @@ public partial class MainWindow : Window
     public MainWindow() : this(Catalog.Load(), SearchEngine.CreateClient(),
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Atlas")) { }
 
-    internal MainWindow(IReadOnlyList<Site> catalog, HttpClient client, string dataFolder, Action<Uri>? openExternal = null)
+    internal MainWindow(IReadOnlyList<Site> catalog, HttpClient client, string dataFolder)
     {
         this.catalog = catalog.Where(site => site.IsAvailable).ToArray();
         this.client = client;
         this.dataFolder = dataFolder;
-        this.openExternal = openExternal ?? (uri => Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }));
         InitializeComponent();
         VersionLabel.Text = $"Atlas {typeof(App).Assembly.GetName().Version?.ToString(3)}";
         preferences = ReadLocal("history-preferences.json", ReadLocal("settings.json", new HistoryPreferences(true)));
@@ -69,9 +67,9 @@ public partial class MainWindow : Window
         noticeTimer.Tick += (_, _) => ClearNotice();
         Entries.EntriesChanged += EntriesChanged;
         Entries.Feedback += ShowNotice;
-        DocumentProvider.ItemsSource = Enum.GetValues<SearchProvider>();
-        DocumentProvider.SelectedIndex = 0;
-        DocumentOptions.ItemsSource = DocumentCategory.All;
+        DocumentTypes.ItemsSource = DocumentCategory.All;
+        DocumentTypes.SelectedIndex = 0;
+        publicSearchTimer.Tick += async (_, _) => await LoadPublicResults();
         StateChanged += (_, _) => MaxIcon.Data = System.Windows.Media.Geometry.Parse(
             WindowState == WindowState.Maximized ? "M0,3 H7 V10 H0 Z M3,3 V0 H10 V7 H7" : "M0,0 H9 V9 H0 Z");
         ready = true;
@@ -104,45 +102,58 @@ public partial class MainWindow : Window
             SetTerms(WebTerm, terms);
             SetTerms(DocumentTerm, terms);
         }
-        UpdateProviderActions();
+        if (terms.Length == 0)
+        {
+            requestedResults.Clear();
+            WebResults.ClearResults();
+            DocumentResults.ClearResults();
+        }
+        SchedulePublicResults();
 
         static void SetTerms(ComboBox picker, string[] terms)
         {
             var selected = picker.SelectedItem as string;
-            picker.ItemsSource = terms.Length > 0 ? terms : ["Enter a username or email"];
-            picker.IsEnabled = terms.Length > 1;
-            picker.SelectedIndex = Math.Max(0, Array.FindIndex(terms, term => term == selected));
+            picker.ItemsSource = terms;
+            picker.Visibility = terms.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
+            picker.SelectedIndex = terms.Length == 0 ? -1
+                : Math.Max(0, Array.FindIndex(terms, term => string.Equals(term, selected, StringComparison.OrdinalIgnoreCase)));
         }
     }
 
-    private void ProviderTermChanged(object sender, SelectionChangedEventArgs e)
+    private void ResultsTabChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (ready) UpdateProviderActions();
+        if (!ready || e.Source != ResultsTabs) return;
+        var accounts = ResultsTabs.SelectedItem == AccountsTab;
+        AccountProgress.Visibility = accounts ? Visibility.Visible : Visibility.Collapsed;
+        ResultsTabs.Margin = accounts ? new Thickness(0) : new Thickness(0, 10, 0, 0);
+        SchedulePublicResults();
     }
 
-    private void UpdateProviderActions()
+    private void PublicSearchChanged(object sender, SelectionChangedEventArgs e)
     {
-        var hasEntries = providerEntries.Count > 0;
-        GoogleSearch.IsEnabled = BingSearch.IsEnabled = hasEntries && WebTerm.SelectedIndex >= 0;
-        DocumentOptions.IsEnabled = hasEntries && DocumentTerm.SelectedIndex >= 0;
+        if (ready) SchedulePublicResults();
     }
 
-    private void OpenWebSearch(object sender, RoutedEventArgs e)
+    private void SchedulePublicResults()
     {
-        if (sender is Button { Tag: string provider } && Enum.TryParse<SearchProvider>(provider, out var selected)
-            && WebTerm.SelectedItem is string term && SearchTerms.IsEntry(term))
-            OpenInBrowser(PublicSearch.CreateUrl(term, selected));
+        publicSearchTimer.Stop();
+        if (providerEntries.Count > 0 && ResultsTabs.SelectedItem is TabItem selected && selected != AccountsTab)
+            publicSearchTimer.Start();
     }
 
-    private void OpenDocumentSearch(object sender, RoutedEventArgs e)
+    private async Task LoadPublicResults()
     {
-        if (sender is Button { DataContext: DocumentCategory category } && DocumentProvider.SelectedItem is SearchProvider provider
-            && DocumentTerm.SelectedItem is string term && SearchTerms.IsEntry(term))
-            OpenInBrowser(PublicSearch.CreateUrl(term, provider, category));
+        publicSearchTimer.Stop();
+        var documents = ResultsTabs.SelectedItem == DocumentsTab;
+        if (closing || (!documents && ResultsTabs.SelectedItem != MentionsTab)) return;
+        var view = documents ? DocumentResults : WebResults;
+        var picker = documents ? DocumentTerm : WebTerm;
+        if (picker.SelectedItem is not string term || !SearchTerms.IsEntry(term)) return;
+        var address = PublicSearch.CreateUrl(term, documents ? DocumentTypes.SelectedItem as DocumentCategory : null);
+        if (requestedResults.GetValueOrDefault(view) == address) return;
+        requestedResults[view] = address;
+        await view.LoadResultsAsync(client, address);
     }
-
-    private void InfoClick(object sender, RoutedEventArgs e) => InfoPopup.IsOpen = !InfoPopup.IsOpen;
-    private void OpenAttribution(object sender, System.Windows.Navigation.RequestNavigateEventArgs e) => OpenInBrowser(e.Uri);
 
     private void ClearNotice()
     {
@@ -363,7 +374,7 @@ public partial class MainWindow : Window
 
     private void OpenInBrowser(Uri uri)
     {
-        try { openExternal(uri); }
+        try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
         catch (Win32Exception) { ShowNotice("Atlas could not open your default browser."); }
     }
 
@@ -521,6 +532,9 @@ public partial class MainWindow : Window
         active?.Cancel();
         timer.Stop();
         noticeTimer.Stop();
+        publicSearchTimer.Stop();
+        WebResults.Dispose();
+        DocumentResults.Dispose();
         client.Dispose();
         base.OnClosed(e);
     }

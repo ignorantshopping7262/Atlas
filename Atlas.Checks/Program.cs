@@ -6,7 +6,6 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
 using Atlas;
 
 internal static class Program
@@ -21,8 +20,8 @@ internal static class Program
         try
         {
             EngineChecks().GetAwaiter().GetResult();
-            ExperienceChecks();
-            if (args.Contains("--desktop")) DesktopChecks();
+            ExperienceChecks().GetAwaiter().GetResult();
+            if (args.Contains("--desktop")) DesktopChecks(args.Contains("--live-rss"));
             return 0;
         }
         catch (Exception ex)
@@ -35,10 +34,12 @@ internal static class Program
     private static async Task EngineChecks()
     {
         var catalog = Catalog.Load();
-        Assert(catalog.Count == 691 && catalog.Any(site => site.Name == "osu!" && !site.HasSignature), "both provided catalog files");
-        Assert(catalog.Count(site => site.IsAvailable) == 682, "all supported sites enabled");
-        Assert(catalog.Count(site => site.IsAvailable && new Result(site.Name, site.Category, Account, Verdict.Verified, "").IsAdult) == 39,
-            "adult-content labeling");
+        Assert(catalog.Count == 17 && catalog.All(site => site.IsAvailable && site.Address.StartsWith("https://")),
+            "independent HTTPS profile directory");
+        Assert(catalog.Single(site => site.Name == "GitHub").Address == "https://api.github.com/users/{account}"
+            && catalog.Single(site => site.Name == "GitLab").Address == "https://gitlab.com/api/v4/users?username={account}",
+            "documented public user endpoints");
+        Assert(!typeof(Catalog).Assembly.GetManifestResourceNames().Any(name => name.StartsWith("Atlas.Data.")), "no embedded catalog data");
         var terms = SearchTerms.Parse($"{Account}, {Account.ToUpperInvariant()} {Email} ! !");
         Assert(terms.Usernames.SequenceEqual([Account]) && terms.Emails.SequenceEqual([Email]) && terms.Skipped == 2, "term parsing");
 
@@ -75,7 +76,7 @@ internal static class Program
         Console.WriteLine("Passed catalog, parsing, verification, controls, redirects, challenges, POST, Gravatar, timeouts, cancellation and loopback HTTP.");
     }
 
-    private static void ExperienceChecks()
+    private static async Task ExperienceChecks()
     {
         var motion = new ProgressMotion();
         motion.Reset(0);
@@ -91,18 +92,28 @@ internal static class Program
             motion.Advance(644, 644, running: false, succeeded: true, seconds: frame / 30d);
         Assert(motion.Position == 1, "visual position reaches full width after completion");
 
-        var google = PublicSearch.CreateUrl("atlas+audit@example.test", SearchProvider.Google);
-        Assert(google.Host == "www.google.com" && Uri.UnescapeDataString(google.Query) == "?q=\"atlas+audit@example.test\"",
-            "Google opens an exact entry without corrupting email punctuation");
+        var exact = PublicSearch.CreateUrl("atlas+audit@example.test");
+        Assert(exact.Host == "www.bing.com" && Uri.UnescapeDataString(exact.Query) == "?format=rss&q=\"atlas+audit@example.test\"",
+            "exact entry query preserves email punctuation");
         foreach (var category in DocumentCategory.All)
         {
-            var bing = PublicSearch.CreateUrl(Account, SearchProvider.Bing, category);
+            var bing = PublicSearch.CreateUrl(Account, category);
             var query = Uri.UnescapeDataString(bing.Query);
-            Assert(bing.Host == "www.bing.com" && query.StartsWith($"?q=\"{Account}\" ")
+            Assert(bing.Host == "www.bing.com" && query.StartsWith($"?format=rss&q=\"{Account}\" ")
                 && category.Extensions.All(extension => query.Contains($"filetype:{extension}")), category.Name);
         }
         Assert(!SearchTerms.IsEntry("hello\"OR@example.test"), "a pasted address cannot break quoted public search terms");
-        Console.WriteLine("Passed adaptive burst and tail progress, public search URL encoding, and all seven document categories.");
+        Assert(PublicSearch.TryResultAddress("https://example.test/atlas-fixture", out _)
+            && !PublicSearch.TryResultAddress("file:///C:/test.txt", out _)
+            && !PublicSearch.TryResultAddress("http://127.0.0.1/test", out _)
+            && !PublicSearch.TryResultAddress("https://192.168.1.1/test", out _), "results allow public web addresses");
+        using var client = new HttpClient(new ProfileServer());
+        var feed = await PublicSearch.FetchAsync(client, exact, CancellationToken.None);
+        Assert(feed.Results.Select(result => result.Title).SequenceEqual(["First result", "Second result"])
+            && feed.Results[0].Description == "A useful snippet."
+            && feed.Results[0].Site == "example.test"
+            && feed.Copyright == "Bing results for personal use", "RSS preserves ranking and plain-text snippets");
+        Console.WriteLine("Passed adaptive burst and tail progress, native RSS result parsing, and all seven document categories.");
     }
 
     private static async Task LoopbackCheck()
@@ -136,18 +147,19 @@ internal static class Program
         await server;
     }
 
-    private static void DesktopChecks()
+    private static void DesktopChecks(bool liveRss)
     {
         var directory = Directory.CreateTempSubdirectory("atlas-checks-");
         try
         {
             var app = new App();
             app.InitializeComponent();
-            var client = new HttpClient(new ProfileServer());
-            var opened = new List<Uri>();
+            using var liveClient = liveRss ? SearchEngine.CreateClient() : null;
+            using var server = new ProfileServer(liveClient);
+            var client = new HttpClient(server, disposeHandler: false);
+            var opened = server.FeedRequests;
             var window = new MainWindow([Rule("profile"), Rule("delayed"), Rule("rate") with { Category = "xx NSFW xx" }],
-                client, directory.FullName, opened.Add)
-                { Title = "Atlas — controlled QA" };
+                client, directory.FullName) { Title = liveRss ? "Atlas — live results QA" : "Atlas — controlled QA" };
             Exception? failure = null;
             window.Loaded += async (_, _) =>
             {
@@ -174,19 +186,27 @@ internal static class Program
                     Assert(entries.Values.SequenceEqual([Account, Email]), "removing a chip updates the search immediately");
                     await Until(() => chips.Children.Count == 2);
 
+                    await Task.Delay(750);
+                    Assert(opened.Count == 0, "Accounts does not send an entry to web search");
                     tabs.SelectedItem = window.FindName("MentionsTab");
+                    await Until(() => opened.Count == 1);
+                    Assert(opened.ToArray()[0] == PublicSearch.CreateUrl(Account), "Web Mentions loads on selection with no search button");
+                    var webResults = (PublicResultsView)window.FindName("WebResults");
+                    var cards = (ListBox)webResults.FindName("Results");
+                    await Until(() => cards.Items.Count > 0 && cards.Visibility == Visibility.Visible);
+                    Assert(cards.Items[0] is PublicSearch.FeedResult { Title.Length: > 0 }, "live or controlled RSS displays native result cards");
                     ((ComboBox)window.FindName("WebTerm")).SelectedItem = Email;
-                    ((Button)window.FindName("GoogleSearch")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    Assert(opened.Count == 1 && opened[0] == PublicSearch.CreateUrl(Email, SearchProvider.Google),
-                        "Web Mentions opens the selected entry with the selected provider");
+                    await Until(() => opened.Count == 2);
+                    Assert(opened.ToArray()[1] == PublicSearch.CreateUrl(Email), "changing entries automatically refreshes Web Mentions");
                     tabs.SelectedItem = window.FindName("DocumentsTab");
-                    ((ComboBox)window.FindName("DocumentProvider")).SelectedItem = SearchProvider.Bing;
-                    var options = (ItemsControl)window.FindName("DocumentOptions");
-                    await Until(() => options.ItemContainerGenerator.ContainerFromIndex(1) is not null);
-                    var documentButton = FindButton(options.ItemContainerGenerator.ContainerFromIndex(1));
-                    documentButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    Assert(opened.Count == 2 && opened[1] == PublicSearch.CreateUrl(Account, SearchProvider.Bing, DocumentCategory.All[1]),
-                        "Documents opens the chosen file category through Bing");
+                    await Until(() => opened.Count == 3);
+                    Assert(opened.ToArray()[2] == PublicSearch.CreateUrl(Account, DocumentCategory.All[0]), "Documents automatically loads all formats");
+                    ((ComboBox)window.FindName("DocumentTypes")).SelectedIndex = 1;
+                    await Until(() => opened.Count == 4);
+                    Assert(opened.ToArray()[3] == PublicSearch.CreateUrl(Account, DocumentCategory.All[1]), "changing the category automatically refreshes Documents");
+                    tabs.SelectedItem = window.FindName("MentionsTab");
+                    await Task.Delay(750);
+                    Assert(opened.Count == 4, "returning to an unchanged results tab keeps the existing page");
 
                     entries.Restore(Account);
                     Assert(chips.Children.Count == 0 && query.Text == Account, "single entry can be scanned straight from the field");
@@ -227,26 +247,20 @@ internal static class Program
                     await second;
                     Assert(label.Text == "Search cancelled" && checks.Text == "2 / 3", "cancel keeps partial progress");
                     Assert(((Button)window.FindName("Start")).IsEnabled && File.Exists(Path.Combine(directory.FullName, "history.json")), "retry and local history");
-                    Console.WriteLine("Passed desktop entry chips, browser routing, account progress, resizing, adult labels, filters, CSV and JSON exports, cancellation and history.");
+                    Console.WriteLine("Passed desktop entry chips, automatic native results, account progress, resizing, adult labels, filters, CSV and JSON exports, cancellation and history.");
                 }
                 catch (Exception ex) { failure = ex; }
                 finally
                 {
-                    if (Environment.GetEnvironmentVariable("ATLAS_CHECKS_KEEP_OPEN") != "1") window.Close();
+                    if (Environment.GetEnvironmentVariable("ATLAS_CHECKS_KEEP_OPEN") == "1")
+                        ((TabControl)window.FindName("ResultsTabs")).SelectedItem = window.FindName("MentionsTab");
+                    else window.Close();
                 }
             };
             app.Run(window);
             if (failure is not null) throw failure;
         }
         finally { directory.Delete(recursive: true); }
-    }
-
-    private static Button? FindButton(DependencyObject element)
-    {
-        if (element is Button button) return button;
-        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
-            if (FindButton(VisualTreeHelper.GetChild(element, i)) is { } child) return child;
-        return null;
     }
 
     private static async Task Until(Func<bool> condition)
@@ -268,14 +282,30 @@ internal static class Program
             "missing-marker", Post: name == "post" ? "username={account}" : null, Profile: url + "/{account}");
     }
 
-    private sealed class ProfileServer : HttpMessageHandler
+    private sealed class ProfileServer(HttpClient? liveClient = null) : HttpMessageHandler
     {
         private int controls;
         public int ControlCount => controls;
+        public ConcurrentQueue<Uri> FeedRequests { get; } = new();
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             var url = request.RequestUri!;
+            if (url.Host == "www.bing.com")
+            {
+                Assert(url.Query.StartsWith("?format=rss&q=", StringComparison.Ordinal), "the search uses the structured RSS feed");
+                FeedRequests.Enqueue(url);
+                if (liveClient is not null)
+                    return await liveClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
+                return Response(200, """
+                    <rss version="2.0"><channel>
+                      <copyright>Bing results for personal use</copyright>
+                      <item><title>First result</title><link>https://example.test/one</link><description>A &lt;b&gt;useful&lt;/b&gt; snippet.</description></item>
+                      <item><title>Second result</title><link>https://example.org/two</link></item>
+                      <item><title>Invalid link</title><link>file:///C:/test.txt</link></item>
+                    </channel></rss>
+                    """);
+            }
             if (url.Host == "gravatar.com")
             {
                 Assert(url.AbsolutePath.Length == "/avatar/".Length + 64 && url.Query == "?d=404" && !url.AbsoluteUri.Contains('@'), "Gravatar receives a SHA-256 hash");

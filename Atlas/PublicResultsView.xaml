@@ -1,0 +1,55 @@
+<UserControl x:Class="Atlas.PublicResultsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:a="clr-namespace:System.Windows.Automation;assembly=PresentationCore">
+  <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Outline}" BorderThickness="1" CornerRadius="7">
+    <Grid>
+      <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="27"/></Grid.RowDefinitions>
+      <ListBox x:Name="Results" Visibility="Collapsed" Background="Transparent" BorderThickness="0"
+               ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.VirtualizationMode="Recycling"
+               a:AutomationProperties.Name="Public results">
+        <ListBox.ItemContainerStyle>
+          <Style TargetType="ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+              <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                  <Border x:Name="Card" Background="Transparent" BorderBrush="{StaticResource Outline}" BorderThickness="0,0,0,1">
+                    <ContentPresenter/>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Card" Property="Background" Value="#111C1E"/></Trigger>
+                    <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Card" Property="Background" Value="#14282D"/></Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Setter.Value>
+            </Setter>
+          </Style>
+        </ListBox.ItemContainerStyle>
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <StackPanel Margin="15,10,15,12">
+              <TextBlock Text="{Binding Site}" Style="{StaticResource Caption}" Margin="0,0,0,2" TextTrimming="CharacterEllipsis"/>
+              <TextBlock FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,3">
+                <Hyperlink NavigateUri="{Binding Link}" RequestNavigate="OpenResult" Foreground="{StaticResource Accent}" TextDecorations="{x:Null}">
+                  <Run Text="{Binding Title, Mode=OneWay}"/>
+                </Hyperlink>
+              </TextBlock>
+              <TextBlock Text="{Binding Description}" Foreground="{StaticResource Soft}" TextWrapping="Wrap"/>
+            </StackPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <StackPanel x:Name="Notice" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="18" MaxWidth="390">
+        <TextBlock x:Name="Message" Text="Enter a username or email above." TextWrapping="Wrap" TextAlignment="Center"
+                   Foreground="{StaticResource Soft}" a:AutomationProperties.LiveSetting="Polite"/>
+        <Button x:Name="Retry" Content="Try again" Click="RetryClick" Visibility="Collapsed"
+                HorizontalAlignment="Center" Margin="0,10,0,0"/>
+      </StackPanel>
+      <Border Grid.Row="1" Padding="15,0" BorderBrush="{StaticResource Outline}" BorderThickness="0,1,0,0">
+        <TextBlock x:Name="SourceCredit" Text="Bing RSS · Personal use" Style="{StaticResource Caption}"
+                   a:AutomationProperties.LiveSetting="Polite"/>
+      </Border>
+    </Grid>
+  </Border>
+</UserControl>

@@ -87,30 +87,6 @@
           <TextBlock Text="ATLAS" FontSize="15" FontWeight="Bold" Margin="11,0,0,0"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" shell:WindowChrome.IsHitTestVisibleInChrome="True">
-          <Button x:Name="Info" Style="{StaticResource ChromeButton}" Click="InfoClick" Margin="0,0,5,0" a:AutomationProperties.Name="Search and privacy information">
-            <Button.ToolTip>
-              <ToolTip Background="{StaticResource Panel}" BorderBrush="{StaticResource ChipLine}" Foreground="{StaticResource Ink}" Padding="10">
-                <TextBlock Width="320" TextWrapping="Wrap" Text="{x:Static local:MainWindow.PrivacySummary}"/>
-              </ToolTip>
-            </Button.ToolTip>
-            <Grid Width="17" Height="17">
-              <Ellipse Stroke="{StaticResource Accent}" StrokeThickness="1"/>
-              <TextBlock Text="i" Foreground="{StaticResource Accent}" FontFamily="Georgia" FontWeight="Bold" FontSize="12" HorizontalAlignment="Center"/>
-            </Grid>
-          </Button>
-          <Popup x:Name="InfoPopup" PlacementTarget="{Binding ElementName=Info}" Placement="Bottom" StaysOpen="False"
-                 AllowsTransparency="True" PopupAnimation="Fade">
-            <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource ChipLine}" BorderThickness="1" CornerRadius="7" Padding="14" Width="348">
-              <StackPanel>
-                <TextBlock Text="Search and privacy" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                <TextBlock TextWrapping="Wrap" Foreground="{StaticResource Soft}" LineHeight="19" Text="{x:Static local:MainWindow.PrivacySummary}"/>
-                <TextBlock Margin="0,9,0,0">
-                  <Hyperlink NavigateUri="https://github.com/WebBreacher/WhatsMyName" RequestNavigate="OpenAttribution" Foreground="{StaticResource Accent}">WhatsMyName data</Hyperlink>
-                  <Run Text="  /  "/><Hyperlink NavigateUri="https://creativecommons.org/licenses/by-sa/4.0/" RequestNavigate="OpenAttribution" Foreground="{StaticResource Accent}">CC BY-SA 4.0</Hyperlink>
-                </TextBlock>
-              </StackPanel>
-            </Border>
-          </Popup>
           <Button Content="History" Click="HistoryClick" Margin="0,0,12,0" MinHeight="30"/>
           <Button Style="{StaticResource ChromeButton}" Click="MinimizeClick" a:AutomationProperties.Name="Minimize">
             <Path Data="M0,0 L10,0" Stroke="{StaticResource Ink}"/>
@@ -143,7 +119,7 @@
         </StackPanel>
       </Border>
 
-      <Border Grid.Row="1" Background="{StaticResource Panel}" BorderBrush="{StaticResource Outline}" BorderThickness="1"
+      <Border x:Name="AccountProgress" Grid.Row="1" Background="{StaticResource Panel}" BorderBrush="{StaticResource Outline}" BorderThickness="1"
               CornerRadius="7" Padding="12,9,12,10" Margin="0,8,0,12">
         <StackPanel>
           <DockPanel LastChildFill="True">
@@ -177,7 +153,7 @@
         </StackPanel>
       </Border>
 
-      <TabControl Grid.Row="2" x:Name="ResultsTabs" Background="Transparent" BorderThickness="0"
+      <TabControl Grid.Row="2" x:Name="ResultsTabs" SelectionChanged="ResultsTabChanged" Background="Transparent" BorderThickness="0"
                   Foreground="{StaticResource Ink}" a:AutomationProperties.Name="Search result type">
         <TabControl.Template>
           <ControlTemplate TargetType="TabControl">
@@ -259,56 +235,33 @@
         </TabItem>
 
         <TabItem Header="Web Mentions" x:Name="MentionsTab">
-          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Margin="0,2,0,0">
-              <DockPanel LastChildFill="False" Margin="0,0,0,10">
-                <TextBlock Text="Unverified public mentions" Foreground="{StaticResource Warn}" FontWeight="SemiBold"
-                           ToolTip="A username match in public search results does not establish account ownership."/>
-                <ComboBox x:Name="WebTerm" DockPanel.Dock="Right" Width="218" Height="34"
-                          SelectionChanged="ProviderTermChanged" a:AutomationProperties.Name="Web search entry"/>
-              </DockPanel>
-              <UniformGrid Columns="2">
-                <Button x:Name="GoogleSearch" Content="Search Google ↗" Click="OpenWebSearch" Tag="Google" Height="50" Margin="0,0,4,0"
-                        ToolTip="Open public results for the selected entry in your default browser"/>
-                <Button x:Name="BingSearch" Content="Search Bing ↗" Click="OpenWebSearch" Tag="Bing" Height="50" Margin="4,0,0,0"
-                        ToolTip="Open public results for the selected entry in your default browser"/>
-              </UniformGrid>
-            </StackPanel>
-          </ScrollViewer>
+          <Grid>
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+            <DockPanel LastChildFill="False" Margin="0,0,0,7">
+              <TextBlock Text="Unverified public mentions" Foreground="{StaticResource Warn}" FontWeight="SemiBold" MinHeight="30"
+                         ToolTip="A username match in public results does not establish account ownership."/>
+              <ComboBox x:Name="WebTerm" DockPanel.Dock="Right" Width="188" Height="30"
+                        SelectionChanged="PublicSearchChanged" a:AutomationProperties.Name="Web results entry"/>
+            </DockPanel>
+            <local:PublicResultsView x:Name="WebResults" Grid.Row="1"/>
+          </Grid>
         </TabItem>
 
         <TabItem Header="Documents" x:Name="DocumentsTab">
-          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Margin="0,2,0,0">
-              <DockPanel LastChildFill="False" Margin="0,0,0,10">
-                <TextBlock Text="Unverified public documents" Foreground="{StaticResource Warn}" FontWeight="SemiBold"
-                           ToolTip="Atlas opens publicly indexed search results in your browser."/>
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                  <ComboBox x:Name="DocumentTerm" Width="218" Height="34" Margin="0,0,7,0"
-                            SelectionChanged="ProviderTermChanged" a:AutomationProperties.Name="Document search entry"/>
-                  <ComboBox x:Name="DocumentProvider" Width="96" Height="34" a:AutomationProperties.Name="Document search provider"/>
-                </StackPanel>
-              </DockPanel>
-              <ItemsControl x:Name="DocumentOptions">
-                <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate>
-                    <Button Click="OpenDocumentSearch" Height="53" Margin="0,0,7,7" Padding="12,0"
-                            a:AutomationProperties.Name="{Binding Name}"
-                            ToolTip="Open public results in your default browser" HorizontalContentAlignment="Stretch">
-                      <Grid>
-                        <StackPanel Margin="0,0,18,0">
-                          <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
-                          <TextBlock Text="{Binding Formats}" Foreground="{StaticResource Soft}" FontSize="11" TextTrimming="CharacterEllipsis"/>
-                        </StackPanel>
-                        <TextBlock Text="↗" HorizontalAlignment="Right" Foreground="{StaticResource Accent}"/>
-                      </Grid>
-                    </Button>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </StackPanel>
-          </ScrollViewer>
+          <Grid>
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+            <DockPanel LastChildFill="False" Margin="0,0,0,7">
+              <TextBlock Text="Unverified public documents" Foreground="{StaticResource Warn}" FontWeight="SemiBold"
+                         ToolTip="Results are public documents indexed by the search provider."/>
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <ComboBox x:Name="DocumentTerm" Width="188" Height="30" Margin="0,0,7,0"
+                          SelectionChanged="PublicSearchChanged" a:AutomationProperties.Name="Document results entry"/>
+                <ComboBox x:Name="DocumentTypes" Width="153" Height="30" DisplayMemberPath="Name"
+                          SelectionChanged="PublicSearchChanged" a:AutomationProperties.Name="Document type"/>
+              </StackPanel>
+            </DockPanel>
+            <local:PublicResultsView x:Name="DocumentResults" Grid.Row="1"/>
+          </Grid>
         </TabItem>
       </TabControl>
     </Grid>

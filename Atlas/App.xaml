@@ -111,7 +111,9 @@
                   </ControlTemplate>
                 </ToggleButton.Template>
               </ToggleButton>
-              <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" Margin="10,0,24,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+              <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" Margin="10,0,24,0"
+                                VerticalAlignment="Center" IsHitTestVisible="False"/>
               <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" PopupAnimation="Fade">
                 <Border Background="{StaticResource Raised}" BorderBrush="{StaticResource Outline}" BorderThickness="1"
                         MinWidth="{TemplateBinding ActualWidth}" CornerRadius="4">
