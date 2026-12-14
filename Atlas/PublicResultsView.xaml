@@ -41,7 +41,7 @@
         </ListBox.ItemTemplate>
       </ListBox>
       <StackPanel x:Name="Notice" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="18" MaxWidth="390">
-        <TextBlock x:Name="Message" Text="Enter a username or email above." TextWrapping="Wrap" TextAlignment="Center"
+        <TextBlock x:Name="Message" Text="Enter a name, username or email above." TextWrapping="Wrap" TextAlignment="Center"
                    Foreground="{StaticResource Soft}" a:AutomationProperties.LiveSetting="Polite"/>
         <Button x:Name="Retry" Content="Try again" Click="RetryClick" Visibility="Collapsed"
                 HorizontalAlignment="Center" Margin="0,10,0,0"/>

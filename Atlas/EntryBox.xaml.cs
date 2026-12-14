@@ -57,7 +57,7 @@ public partial class EntryBox : UserControl
                 Query.Clear();
                 AddBatch(input);
             }
-            else Feedback?.Invoke("Enter a valid username or email.");
+            else Feedback?.Invoke("Enter a valid name, username or email.");
         }
         else if (e.Key == Key.Back && Query.Text.Length == 0 && chips.Count > 0)
         {

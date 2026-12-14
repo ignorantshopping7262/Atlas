@@ -96,6 +96,7 @@ public partial class MainWindow : Window
     private void SyncProviderEntries()
     {
         var terms = Entries.Values;
+        Start.Content = terms.Length > 0 && !terms.Any(SearchTerms.IsAccountEntry) ? "Find mentions" : "Scan accounts";
         if (!terms.SequenceEqual(providerEntries) || WebTerm.ItemsSource is null)
         {
             providerEntries = terms;
@@ -177,15 +178,24 @@ public partial class MainWindow : Window
     {
         if (active is not null) return;
         ClearNotice();
-        var query = string.Join(", ", Entries.Values);
-        var terms = SearchTerms.Parse(query);
+        var entries = Entries.Values;
+        var terms = SearchTerms.Parse(entries);
         if (terms.Usernames.Length + terms.Emails.Length == 0)
         {
-            ShowNotice("Enter a valid username or email.");
-            Entries.FocusInput();
+            if (entries.Length > 0)
+            {
+                ResultsTabs.SelectedItem = MentionsTab;
+                await LoadPublicResults();
+            }
+            else
+            {
+                ShowNotice("Enter a valid name, username or email.");
+                Entries.FocusInput();
+            }
             return;
         }
 
+        var query = string.Join(", ", entries.Where(SearchTerms.IsAccountEntry));
         ResultsTabs.SelectedItem = AccountsTab;
         using var search = new CancellationTokenSource();
         active = search;
@@ -193,7 +203,8 @@ public partial class MainWindow : Window
         verified = uncertain = unavailable = 0;
         total = catalog.Count * terms.Usernames.Length + terms.Emails.Length;
         succeeded = false;
-        if (Entries.HasInvalidDraft) ShowNotice("Invalid entries were skipped.");
+        if (terms.Skipped > 0) ShowNotice("Full names are available in Web Mentions and Documents.");
+        else if (Entries.HasInvalidDraft) ShowNotice("Invalid entries were skipped.");
         progress = "Checking public profiles";
         Start.IsEnabled = Entries.IsEnabled = false;
         Cancel.IsEnabled = true;
@@ -458,7 +469,9 @@ public partial class MainWindow : Window
         reuse.Click += (_, _) =>
         {
             if (list.SelectedItem is not HistoryItem item || active is not null) return;
-            Entries.Restore(item.Query);
+            var savedAccounts = System.Text.RegularExpressions.Regex.Split(item.Query, @"[,;\s]+")
+                .Where(SearchTerms.IsAccountEntry);
+            Entries.Restore(string.Join(", ", savedAccounts));
             dialog.Close();
             Entries.FocusInput();
         };

@@ -85,7 +85,7 @@ public partial class PublicResultsView : UserControl, IDisposable
         if (lastSearch is null) return;
         Dispose();
         Results.ItemsSource = null;
-        ShowMessage("Enter a username or email above.");
+        ShowMessage("Enter a name, username or email above.");
     }
 
     public void Dispose()

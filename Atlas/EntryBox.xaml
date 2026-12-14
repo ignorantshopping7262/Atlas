@@ -6,8 +6,8 @@
   <StackPanel>
     <Grid Height="42">
       <TextBox x:Name="Query" MaxLength="2000" FontSize="15" TextChanged="QueryChanged" KeyDown="QueryKeyDown"
-               a:AutomationProperties.Name="Username or email"/>
-      <TextBlock x:Name="Placeholder" Text="Username or email" FontSize="14" Foreground="{StaticResource Soft}"
+               a:AutomationProperties.Name="Name, username or email"/>
+      <TextBlock x:Name="Placeholder" Text="Name, username or email" FontSize="14" Foreground="{StaticResource Soft}"
                  Margin="13,0,0,0" IsHitTestVisible="False"/>
     </Grid>
     <ScrollViewer x:Name="ChipScroll" Visibility="Collapsed" MaxHeight="76" Margin="0,6,0,0"

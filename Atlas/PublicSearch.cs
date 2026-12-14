@@ -32,7 +32,7 @@ internal static class PublicSearch
 
     public static Uri CreateUrl(string term, DocumentCategory? category = null)
     {
-        if (!SearchTerms.IsEntry(term)) throw new ArgumentException("Expected a username or email.", nameof(term));
+        if (!SearchTerms.IsEntry(term)) throw new ArgumentException("Expected a name, username or email.", nameof(term));
         var phrase = $"\"{term}\"";
         if (category is not null)
         {
