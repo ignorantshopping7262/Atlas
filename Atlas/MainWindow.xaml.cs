@@ -97,7 +97,6 @@ public partial class MainWindow : Window
     private void SyncProviderEntries()
     {
         var terms = Entries.Values;
-        Start.Content = terms.Length > 0 && !terms.Any(SearchTerms.IsAccountEntry) ? "Find mentions" : "Scan accounts";
         if (!terms.SequenceEqual(providerEntries) || WebTerm.ItemsSource is null)
         {
             providerEntries = terms;
@@ -206,20 +205,12 @@ public partial class MainWindow : Window
     {
         if (active is not null) return;
         ClearNotice();
-        var entries = Entries.Values;
+        var entries = Entries.Values.SelectMany(entry => entry.Split(' ')).ToArray();
         var terms = SearchTerms.Parse(entries);
         if (terms.Usernames.Length + terms.Emails.Length == 0)
         {
-            if (entries.Length > 0)
-            {
-                ResultsTabs.SelectedItem = MentionsTab;
-                await LoadPublicResults();
-            }
-            else
-            {
-                ShowNotice("Enter a valid name, username or email.");
-                Entries.FocusInput();
-            }
+            ShowNotice("Enter a valid username or email to scan accounts.");
+            Entries.FocusInput();
             return;
         }
 
@@ -231,8 +222,7 @@ public partial class MainWindow : Window
         verified = uncertain = unavailable = 0;
         total = catalog.Count * terms.Usernames.Length + terms.Emails.Length;
         succeeded = false;
-        if (terms.Skipped > 0) ShowNotice("Full names are available in Web Mentions and Documents.");
-        else if (Entries.HasInvalidDraft) ShowNotice("Invalid entries were skipped.");
+        if (terms.Skipped > 0 || Entries.HasInvalidDraft) ShowNotice("Invalid entries were skipped.");
         progress = "Checking public profiles";
         Start.IsEnabled = Entries.IsEnabled = false;
         Cancel.IsEnabled = true;

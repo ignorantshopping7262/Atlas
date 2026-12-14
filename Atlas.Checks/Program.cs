@@ -304,10 +304,19 @@ internal static class Program
                     query.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(query)!, 0, Key.Enter)
                         { RoutedEvent = UIElement.KeyDownEvent });
                     Assert(chips.Children.Count == 1 && entries.Values.SequenceEqual([fullName]), "Enter saves the full name as one chip");
-                    Assert(((Button)window.FindName("Start")).Content as string == "Find mentions", "a full name offers a mentions search");
-                    await window.StartSearch();
-                    Assert(tabs.SelectedItem == window.FindName("MentionsTab") && checks.Text == "0 / 0",
-                        "the full-name action opens Mentions without starting an account scan");
+                    var scanButton = (Button)window.FindName("Start");
+                    Assert((string)scanButton.Content == "Scan accounts", "the scan button keeps its label for a full name");
+                    scanButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await Until(() => scanButton.IsEnabled && checks.Text == "9 / 9");
+                    Assert(tabs.SelectedItem == window.FindName("AccountsTab") && opened.Count == 4,
+                        "the scan button checks catalog sites without triggering Web Mentions");
+                    var filter = (ComboBox)window.FindName("Filter");
+                    filter.SelectedIndex = 3;
+                    var scannedTerms = ((ListBox)window.FindName("ResultsList")).Items.Cast<Result>().Select(result => result.Term);
+                    Assert(scannedTerms.ToHashSet().SetEquals(fullName.Split(' ')), "the account scan checks each part of the name");
+                    filter.SelectedIndex = 0;
+                    tabs.SelectedItem = window.FindName("MentionsTab");
+                    await Until(() => opened.Count == 5);
                     Assert(opened.Count == 5 && opened.ToArray()[4] == PublicSearch.CreateUrl(fullName),
                         "one exact full-name request is sent");
                     var googleButton = (Button)window.FindName("GoogleSearch");
