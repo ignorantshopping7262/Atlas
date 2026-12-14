@@ -18,6 +18,8 @@
   <PropertyGroup Condition="'$(AtlasPortable)' == 'true'">
     <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
     <PathMap>$(MSBuildProjectDirectory)=/_/Atlas</PathMap>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
   <Target Name="PublishPortableNotices" AfterTargets="Publish" Condition="'$(AtlasPortable)' == 'true'">
     <ItemGroup>

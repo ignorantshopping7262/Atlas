@@ -1,2 +1,3 @@
+Atlas/** text=auto eol=lf
 *.cmd text eol=crlf
 portable/** -text linguist-generated=true
