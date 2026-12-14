@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
+
 defaults:
   run:
     shell: cmd
@@ -32,6 +36,7 @@ jobs:
           ATLAS_ARCHIVE_TOKEN: ${{ github.token }}
         run: |
           curl.exe --fail --silent --show-error --location --retry 3 --header "Authorization: Bearer %ATLAS_ARCHIVE_TOKEN%" --output "%RUNNER_TEMP%\Atlas.zip" "%GITHUB_API_URL%/repos/%GITHUB_REPOSITORY%/zipball/%GITHUB_SHA%" || exit /b 1
+          set "ATLAS_ARCHIVE_TOKEN="
           dotnet run --project Atlas.Checks -c Release -- --portable-zip "%RUNNER_TEMP%\Atlas.zip"
       - name: Verify the checked-in portable build
         run: |
