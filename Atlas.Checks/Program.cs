@@ -21,7 +21,7 @@ internal static class Program
         {
             EngineChecks().GetAwaiter().GetResult();
             ExperienceChecks().GetAwaiter().GetResult();
-            if (args.Contains("--desktop")) DesktopChecks(args.Contains("--live-rss"));
+            if (args.Contains("--desktop")) DesktopChecks(args.Contains("--live-rss"), args.Contains("--live-google"));
             return 0;
         }
         catch (Exception ex)
@@ -34,12 +34,14 @@ internal static class Program
     private static async Task EngineChecks()
     {
         var catalog = Catalog.Load();
-        Assert(catalog.Count == 691 && catalog.Count(site => site.IsAvailable) == 682,
-            "both supplied catalogs are embedded with all active rules enabled");
+        Assert(catalog.Count == 1170 && catalog.Count(site => site.IsAvailable) == 1161,
+            "all 479 additions and the existing catalog are embedded and eligible sites enabled");
         Assert(catalog.Single(site => site.Name == "osu!") is { IsAvailable: true, HasSignature: false },
             "CSV-only profile links are included with manual review");
         Assert(catalog.Single(site => site.Name == "Disqus") is { Address: "https://disqus.com/by/{account}/", HasSignature: false },
             "the restored Disqus entry uses a public profile without a key");
+        Assert(catalog.Single(site => site.Name == "LinkedIn") is { Address: "https://www.linkedin.com/in/{account}", IsAvailable: true, HasSignature: false },
+            "an imported URL-only entry uses the supplied template and remains eligible for manual review");
         var terms = SearchTerms.Parse(SearchTerms.Split($"{Account}, {Account.ToUpperInvariant()}, {Email}, !, !"));
         Assert(terms.Usernames.SequenceEqual([Account]) && terms.Emails.SequenceEqual([Email]) && terms.Skipped == 2, "term parsing");
 
@@ -111,6 +113,10 @@ internal static class Program
             "the account scan does not submit individual words from a full name");
         Assert(Uri.UnescapeDataString(PublicSearch.CreateUrl(fullName).Query) == $"?format=rss&q=\"{fullName}\"",
             "Web Mentions sends the whole name as an exact phrase");
+        var google = PublicSearch.CreateGoogleUrl(fullName);
+        Assert(google.Host == "www.google.com" && google.AbsolutePath == "/search"
+            && Uri.UnescapeDataString(google.Query) == $"?q=\"{fullName}\"",
+            "Google uses the same full-name phrase on its public results page");
         Assert(!SearchTerms.IsEntry("hello\"OR@example.test"), "a pasted address cannot break quoted public search terms");
         Assert(PublicSearch.TryResultAddress("https://example.test/atlas-fixture", out _)
             && !PublicSearch.TryResultAddress("file:///C:/test.txt", out _)
@@ -156,7 +162,7 @@ internal static class Program
         await server;
     }
 
-    private static void DesktopChecks(bool liveRss)
+    private static void DesktopChecks(bool liveRss, bool liveGoogle)
     {
         var directory = Directory.CreateTempSubdirectory("atlas-checks-");
         try
@@ -230,6 +236,20 @@ internal static class Program
                         "the full-name action opens Mentions without starting an account scan");
                     Assert(opened.Count == 5 && opened.ToArray()[4] == PublicSearch.CreateUrl(fullName),
                         "one exact full-name request is sent");
+                    var googleButton = (Button)window.FindName("GoogleSearch");
+                    Assert(googleButton.IsEnabled && (string)googleButton.Content == "Search Google", "Google is available for the selected name");
+                    if (liveGoogle)
+                    {
+                        googleButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        var googleView = (GoogleResultsView)window.FindName("GoogleResults");
+                        var page = (Microsoft.Web.WebView2.Wpf.WebView2)googleView.FindName("Page");
+                        using var googleTimeout = new CancellationTokenSource(15000);
+                        while (page.Visibility != Visibility.Visible) await Task.Delay(50, googleTimeout.Token);
+                        Assert(page.Source is { Host: "www.google.com" or "consent.google.com" }, "Google results loaded in Atlas");
+                        Console.WriteLine($"Passed live Google navigation inside Atlas ({page.Source.Host}).");
+                        ((Button)window.FindName("BingMentions")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        Assert(googleView.Visibility == Visibility.Collapsed && cards.IsVisible, "Bing results return without a second request");
+                    }
                     tabs.SelectedItem = window.FindName("DocumentsTab");
                     await Until(() => opened.Count == 6);
                     Assert(opened.ToArray()[5] == PublicSearch.CreateUrl(fullName, DocumentCategory.All[1]),
@@ -287,7 +307,22 @@ internal static class Program
             app.Run(window);
             if (failure is not null) throw failure;
         }
-        finally { directory.Delete(recursive: true); }
+        finally
+        {
+            // WebView2 can briefly hold profile files after the WPF window closes.
+            for (var attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    directory.Delete(recursive: true);
+                    break;
+                }
+                catch (IOException) when (liveGoogle && attempt < 12)
+                {
+                    Thread.Sleep(250);
+                }
+            }
+        }
     }
 
     private static async Task Until(Func<bool> condition)

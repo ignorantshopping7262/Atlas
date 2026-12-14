@@ -70,6 +70,7 @@ public partial class MainWindow : Window
         DocumentTypes.ItemsSource = DocumentCategory.All;
         DocumentTypes.SelectedIndex = 0;
         publicSearchTimer.Tick += async (_, _) => await LoadPublicResults();
+        GoogleResults.OpenInBrowserRequested += OpenInBrowser;
         StateChanged += (_, _) => MaxIcon.Data = System.Windows.Media.Geometry.Parse(
             WindowState == WindowState.Maximized ? "M0,3 H7 V10 H0 Z M3,3 V0 H10 V7 H7" : "M0,0 H9 V9 H0 Z");
         ready = true;
@@ -108,7 +109,9 @@ public partial class MainWindow : Window
             requestedResults.Clear();
             WebResults.ClearResults();
             DocumentResults.ClearResults();
+            ShowBingMentions();
         }
+        GoogleSearch.IsEnabled = WebTerm.SelectedItem is string;
         SchedulePublicResults();
 
         static void SetTerms(ComboBox picker, string[] terms)
@@ -132,7 +135,32 @@ public partial class MainWindow : Window
 
     private void PublicSearchChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (ready) SchedulePublicResults();
+        if (!ready) return;
+        if (sender == WebTerm)
+        {
+            GoogleSearch.IsEnabled = WebTerm.SelectedItem is string;
+            if (GoogleResults.Visibility == Visibility.Visible) ShowBingMentions();
+        }
+        SchedulePublicResults();
+    }
+
+    private async void ShowGoogleMentions(object sender, RoutedEventArgs e)
+    {
+        if (WebTerm.SelectedItem is not string term) return;
+        WebResults.Visibility = Visibility.Collapsed;
+        GoogleResults.Visibility = Visibility.Visible;
+        BingMentions.Visibility = Visibility.Visible;
+        await GoogleResults.LoadResultsAsync(PublicSearch.CreateGoogleUrl(term), dataFolder);
+    }
+
+    private void ShowBingMentions(object sender, RoutedEventArgs e) => ShowBingMentions();
+
+    private void ShowBingMentions()
+    {
+        GoogleResults.Stop();
+        GoogleResults.Visibility = Visibility.Collapsed;
+        BingMentions.Visibility = Visibility.Collapsed;
+        WebResults.Visibility = Visibility.Visible;
     }
 
     private void SchedulePublicResults()
@@ -571,6 +599,7 @@ public partial class MainWindow : Window
         noticeTimer.Stop();
         publicSearchTimer.Stop();
         WebResults.Dispose();
+        GoogleResults.Dispose();
         DocumentResults.Dispose();
         client.Dispose();
         base.OnClosed(e);

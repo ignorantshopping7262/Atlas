@@ -32,8 +32,7 @@ internal static class PublicSearch
 
     public static Uri CreateUrl(string term, DocumentCategory? category = null)
     {
-        if (!SearchTerms.IsEntry(term)) throw new ArgumentException("Expected a name, username or email.", nameof(term));
-        var phrase = $"\"{term}\"";
+        var phrase = QuoteEntry(term);
         if (category is not null)
         {
             var types = string.Join(" OR ", category.Extensions.Select(extension => "filetype:" + extension));
@@ -41,6 +40,15 @@ internal static class PublicSearch
         }
 
         return new Uri("https://www.bing.com/search?format=rss&q=" + Uri.EscapeDataString(phrase));
+    }
+
+    public static Uri CreateGoogleUrl(string term) =>
+        new("https://www.google.com/search?q=" + Uri.EscapeDataString(QuoteEntry(term)));
+
+    private static string QuoteEntry(string term)
+    {
+        if (!SearchTerms.IsEntry(term)) throw new ArgumentException("Expected a name, username or email.", nameof(term));
+        return $"\"{term}\"";
     }
 
     public static async Task<Feed> FetchAsync(HttpClient client, Uri feed, CancellationToken token)

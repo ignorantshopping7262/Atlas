@@ -7,10 +7,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationIcon>Atlas.ico</ApplicationIcon>
     <DebugType>embedded</DebugType>
-    <Version>1.2.2</Version>
+    <Version>1.2.3</Version>
     <Description>Atlas public account finder</Description>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
     <EmbeddedResource Include="Data/sites.json;Data/catalog.csv" />
     <Resource Include="Atlas.ico" />
   </ItemGroup>

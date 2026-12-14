@@ -1,0 +1,18 @@
+<UserControl x:Class="Atlas.GoogleResultsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:a="clr-namespace:System.Windows.Automation;assembly=PresentationCore"
+             xmlns:wv="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf">
+  <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Outline}" BorderThickness="1">
+    <Grid>
+      <wv:WebView2 x:Name="Page" Visibility="Hidden" DefaultBackgroundColor="#0d0d0d"
+                   a:AutomationProperties.Name="Google results"/>
+      <StackPanel x:Name="Notice" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="18" MaxWidth="390">
+        <TextBlock x:Name="Message" TextWrapping="Wrap" TextAlignment="Center" Foreground="{StaticResource Soft}"
+                   a:AutomationProperties.LiveSetting="Polite"/>
+        <Button x:Name="External" Content="Open in browser" Click="OpenExternal" Visibility="Collapsed"
+                HorizontalAlignment="Center" Margin="0,10,0,0"/>
+      </StackPanel>
+    </Grid>
+  </Border>
+</UserControl>

@@ -240,10 +240,15 @@
             <DockPanel LastChildFill="False" Margin="0,0,0,7">
               <TextBlock Text="Unverified public mentions" Foreground="{StaticResource Warn}" FontWeight="SemiBold" MinHeight="30"
                          ToolTip="A username match in public results does not establish account ownership."/>
-              <ComboBox x:Name="WebTerm" DockPanel.Dock="Right" Width="188" Height="30"
-                        SelectionChanged="PublicSearchChanged" a:AutomationProperties.Name="Web results entry"/>
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <ComboBox x:Name="WebTerm" Width="188" Height="30" Margin="0,0,7,0"
+                          SelectionChanged="PublicSearchChanged" a:AutomationProperties.Name="Web results entry"/>
+                <Button x:Name="BingMentions" Content="Bing results" Click="ShowBingMentions" Visibility="Collapsed" Margin="0,0,7,0"/>
+                <Button x:Name="GoogleSearch" Content="Search Google" Click="ShowGoogleMentions" IsEnabled="False"/>
+              </StackPanel>
             </DockPanel>
             <local:PublicResultsView x:Name="WebResults" Grid.Row="1"/>
+            <local:GoogleResultsView x:Name="GoogleResults" Grid.Row="1" Visibility="Collapsed"/>
           </Grid>
         </TabItem>
 
