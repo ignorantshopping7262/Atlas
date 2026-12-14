@@ -272,7 +272,12 @@
         <TextBlock x:Name="Footer" Style="{StaticResource Caption}" Foreground="{StaticResource Soft}"/>
         <TextBlock x:Name="InputHint" Grid.Column="1" Visibility="Collapsed" Foreground="{StaticResource Warn}" FontSize="12"
                    Margin="14,0" TextAlignment="Center" TextTrimming="CharacterEllipsis" a:AutomationProperties.LiveSetting="Polite"/>
-        <TextBlock x:Name="VersionLabel" Grid.Column="2" Style="{StaticResource Caption}" Foreground="{StaticResource Muted}"/>
+        <StackPanel Grid.Column="2" Orientation="Horizontal">
+          <TextBlock Style="{StaticResource Caption}" Margin="0,0,12,0">
+            <Hyperlink Click="CatalogCreditsClick" Foreground="{StaticResource Soft}">Data credits</Hyperlink>
+          </TextBlock>
+          <TextBlock x:Name="VersionLabel" Style="{StaticResource Caption}" Foreground="{StaticResource Muted}"/>
+        </StackPanel>
       </Grid>
     </Border>
   </Grid>

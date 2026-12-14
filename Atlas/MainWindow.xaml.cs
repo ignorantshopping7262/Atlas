@@ -416,6 +416,30 @@ public partial class MainWindow : Window
         return "\"" + value.Replace("\"", "\"\"") + "\"";
     }
 
+    private void CatalogCreditsClick(object sender, RoutedEventArgs e)
+    {
+        var (panel, dialog) = CreateDialog("Data credits", 440);
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Atlas uses site data from WhatsMyName, © 2015–2026 Micah Hoffman and contributors. Atlas combines the supplied lists and adapts some site rules and request headers. The adapted catalog is available under CC BY-SA 4.0.",
+            TextWrapping = TextWrapping.Wrap, Margin = new(0, 0, 0, 12)
+        });
+        var links = new TextBlock();
+        AddLink("Catalog source", "https://github.com/WebBreacher/WhatsMyName");
+        links.Inlines.Add("  /  ");
+        AddLink("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/");
+        panel.Children.Add(links);
+        dialog.ShowDialog();
+
+        void AddLink(string label, string address)
+        {
+            var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(label))
+                { Foreground = (System.Windows.Media.Brush)FindResource("Accent") };
+            link.Click += (_, _) => OpenInBrowser(new Uri(address));
+            links.Inlines.Add(link);
+        }
+    }
+
     private void HistoryClick(object sender, RoutedEventArgs e)
     {
         var (panel, dialog) = CreateDialog("Search history", 600);

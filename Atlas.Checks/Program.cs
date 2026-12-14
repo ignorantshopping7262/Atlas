@@ -34,12 +34,12 @@ internal static class Program
     private static async Task EngineChecks()
     {
         var catalog = Catalog.Load();
-        Assert(catalog.Count == 17 && catalog.All(site => site.IsAvailable && site.Address.StartsWith("https://")),
-            "independent HTTPS profile directory");
-        Assert(catalog.Single(site => site.Name == "GitHub").Address == "https://api.github.com/users/{account}"
-            && catalog.Single(site => site.Name == "GitLab").Address == "https://gitlab.com/api/v4/users?username={account}",
-            "documented public user endpoints");
-        Assert(!typeof(Catalog).Assembly.GetManifestResourceNames().Any(name => name.StartsWith("Atlas.Data.")), "no embedded catalog data");
+        Assert(catalog.Count == 691 && catalog.Count(site => site.IsAvailable) == 682,
+            "both supplied catalogs are embedded with all active rules enabled");
+        Assert(catalog.Single(site => site.Name == "osu!") is { IsAvailable: true, HasSignature: false },
+            "CSV-only profile links are included with manual review");
+        Assert(catalog.Single(site => site.Name == "Disqus") is { Address: "https://disqus.com/by/{account}/", HasSignature: false },
+            "the restored Disqus entry uses a public profile without a key");
         var terms = SearchTerms.Parse($"{Account}, {Account.ToUpperInvariant()} {Email} ! !");
         Assert(terms.Usernames.SequenceEqual([Account]) && terms.Emails.SequenceEqual([Email]) && terms.Skipped == 2, "term parsing");
 

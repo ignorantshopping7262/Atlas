@@ -1,41 +1,52 @@
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using Microsoft.VisualBasic.FileIO;
 
 namespace Atlas;
 
 internal sealed record Site(
-    string Name, string Category, string Address, int ExistsCode = 0, string? ExistsText = null,
-    int MissingCode = 0, string? MissingText = null, string? Profile = null, string? Strip = null,
-    Dictionary<string, string>? Headers = null, string? Post = null)
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("cat")] string Category,
+    [property: JsonPropertyName("uri_check")] string Address,
+    [property: JsonPropertyName("e_code")] int ExistsCode = 0,
+    [property: JsonPropertyName("e_string")] string? ExistsText = null,
+    [property: JsonPropertyName("m_code")] int MissingCode = 0,
+    [property: JsonPropertyName("m_string")] string? MissingText = null,
+    [property: JsonPropertyName("uri_pretty")] string? Profile = null,
+    [property: JsonPropertyName("strip_bad_char")] string? Strip = null,
+    [property: JsonPropertyName("headers")] Dictionary<string, string>? Headers = null,
+    [property: JsonPropertyName("post_body")] string? Post = null,
+    [property: JsonPropertyName("valid")] bool? Valid = null)
 {
     public bool HasSignature => ExistsCode > 0 && MissingCode > 0 && !string.IsNullOrEmpty(ExistsText);
-    public bool IsAvailable => (Address + Post).Contains("{account}") && (HasSignature || ExistsCode == 0);
+    public bool IsAvailable => Valid != false && Category != "archived"
+        && (Address + Post).Contains("{account}") && (HasSignature || ExistsCode == 0);
     public string Adjust(string term) => Strip is null ? term : string.Concat(term.Where(c => !Strip.Contains(c)));
 }
 
 internal static class Catalog
 {
-    public static IReadOnlyList<Site> Load() =>
-    [
-        new("GitHub", "coding", "https://api.github.com/users/{account}", 200, "\"login\"", 404,
-            Profile: "https://github.com/{account}"),
-        new("GitLab", "coding", "https://gitlab.com/api/v4/users?username={account}", 200, "\"username\"", 200,
-            "[]", "https://gitlab.com/{account}"),
-        new("Bluesky", "social", "https://bsky.app/profile/{account}"),
-        new("Codeberg", "coding", "https://codeberg.org/{account}"),
-        new("DEV", "coding", "https://dev.to/{account}"),
-        new("Docker Hub", "coding", "https://hub.docker.com/u/{account}"),
-        new("Hugging Face", "coding", "https://huggingface.co/{account}"),
-        new("Keybase", "tech", "https://keybase.io/{account}"),
-        new("Letterboxd", "film", "https://letterboxd.com/{account}/"),
-        new("Medium", "blog", "https://medium.com/@{account}"),
-        new("npm", "coding", "https://www.npmjs.com/~{account}"),
-        new("PyPI", "coding", "https://pypi.org/user/{account}/"),
-        new("Reddit", "social", "https://www.reddit.com/user/{account}/"),
-        new("SoundCloud", "music", "https://soundcloud.com/{account}"),
-        new("Twitch", "gaming", "https://www.twitch.tv/{account}"),
-        new("Vimeo", "video", "https://vimeo.com/{account}"),
-        new("YouTube", "video", "https://www.youtube.com/@{account}")
-    ];
+    private sealed record Database([property: JsonPropertyName("sites")] Site[] Sites);
+
+    public static IReadOnlyList<Site> Load()
+    {
+        using var rules = Open("sites.json");
+        var data = JsonSerializer.Deserialize<Database>(rules) ?? throw new InvalidDataException("Invalid site catalog.");
+        var sites = data.Sites.ToList();
+        var names = sites.Select(site => site.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        using var csv = new TextFieldParser(Open("catalog.csv"));
+        csv.SetDelimiters(",");
+        csv.ReadFields();
+        while (csv.ReadFields() is { Length: 3 } row)
+            if (names.Add(row[0])) sites.Add(new Site(row[0], row[1], row[2]));
+        return sites;
+    }
+
+    private static Stream Open(string name) =>
+        typeof(Catalog).Assembly.GetManifestResourceStream("Atlas.Data." + name)
+        ?? throw new InvalidDataException($"Missing catalog resource {name}.");
 }
 
 internal sealed record SearchTerms(string[] Usernames, string[] Emails, int Skipped)
