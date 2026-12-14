@@ -4,11 +4,13 @@ using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using Atlas;
+using Microsoft.Win32.SafeHandles;
 
 internal static class Program
 {
@@ -57,8 +59,7 @@ internal static class Program
                 {
                     using (process)
                     {
-                        if (!string.Equals(process.MainModule?.FileName, executable, StringComparison.OrdinalIgnoreCase)
-                            || process.MainWindowHandle == IntPtr.Zero)
+                        if (process.MainWindowHandle == IntPtr.Zero || !HasExecutablePath(process, executable))
                             continue;
                         Assert(process.CloseMainWindow() && process.WaitForExit(10000), "Atlas closes normally");
                         Console.WriteLine("Atlas opened and closed from the extracted GitHub ZIP.");
@@ -71,9 +72,39 @@ internal static class Program
         }
         finally
         {
-            directory.Delete(recursive: true);
+            for (var attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    directory.Delete(recursive: true);
+                    break;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    if (attempt < 20)
+                    {
+                        await Task.Delay(250);
+                        continue;
+                    }
+                    Console.Error.WriteLine($"Could not remove the test extraction at {directory.FullName}: {ex.Message}");
+                    break;
+                }
+            }
         }
     }
+
+    // Enumerating process modules can fail across architectures on Windows on Arm.
+    private static bool HasExecutablePath(Process process, string expectedPath)
+    {
+        var path = new StringBuilder(1024);
+        var length = path.Capacity;
+        return QueryFullProcessImageName(process.SafeHandle, 0, path, ref length)
+            && string.Equals(path.ToString(), expectedPath, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [DllImport("kernel32.dll", EntryPoint = "QueryFullProcessImageNameW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryFullProcessImageName(SafeProcessHandle process, int flags, StringBuilder path, ref int length);
 
     private static async Task EngineChecks()
     {
