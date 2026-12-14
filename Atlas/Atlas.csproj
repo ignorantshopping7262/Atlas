@@ -11,8 +11,24 @@
     <Description>Atlas public account finder</Description>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" GeneratePathProperty="true" />
     <EmbeddedResource Include="Data/sites.json;Data/catalog.csv" />
     <Resource Include="Atlas.ico" />
   </ItemGroup>
+  <PropertyGroup Condition="'$(AtlasPortable)' == 'true'">
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+    <PathMap>$(MSBuildProjectDirectory)=/_/Atlas</PathMap>
+  </PropertyGroup>
+  <Target Name="PublishPortableNotices" AfterTargets="Publish" Condition="'$(AtlasPortable)' == 'true'">
+    <ItemGroup>
+      <CoreRuntimePack Include="@(ResolvedRuntimePack)" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
+      <DesktopRuntimePack Include="@(ResolvedRuntimePack)" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.WindowsDesktop.App'" />
+      <PortableNotice Include="@(CoreRuntimePack->'%(PackageDirectory)/LICENSE.TXT')" DestinationName="dotnet-license.txt" />
+      <PortableNotice Include="@(CoreRuntimePack->'%(PackageDirectory)/THIRD-PARTY-NOTICES.TXT')" DestinationName="dotnet-third-party-notices.txt" />
+      <PortableNotice Include="@(DesktopRuntimePack->'%(PackageDirectory)/LICENSE')" DestinationName="windows-desktop-license.txt" />
+      <PortableNotice Include="$(PkgMicrosoft_Web_WebView2)/LICENSE.txt" DestinationName="webview2-license.txt" />
+      <PortableNotice Include="$(PkgMicrosoft_Web_WebView2)/NOTICE.txt" DestinationName="webview2-notice.txt" />
+    </ItemGroup>
+    <Copy SourceFiles="@(PortableNotice)" DestinationFiles="@(PortableNotice->'$(PublishDir)notices/%(DestinationName)')" />
+  </Target>
 </Project>

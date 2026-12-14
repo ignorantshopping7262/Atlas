@@ -1,54 +1,39 @@
-name: Build Atlas for Windows
+name: Check Atlas on Windows
 
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: cmd
+
 jobs:
-  build:
-    runs-on: windows-2025
+  check:
+    runs-on: windows-11-arm
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@v6.1.0
         with:
-          dotnet-version: 8.0.x
-      - name: Run controlled profile checks
+          global-json-file: global.json
+      - name: Confirm Windows protections are active
+        run: cscript //nologo Atlas.Checks\CheckDefender.vbs
+      - name: Run controlled search checks
         run: dotnet run --project Atlas.Checks -c Release
-      - name: Publish standalone executable
-        run: ./build.ps1
-      - name: Verify the release archive
-        shell: pwsh
+      - name: Verify the checked-in portable build
         run: |
-          Expand-Archive artifacts/Atlas-Windows-x64.zip artifacts/extracted
-          $files = @(Get-ChildItem artifacts/extracted)
-          if ($files.Count -ne 1 -or $files[0].Name -ne 'Atlas.exe') { throw 'Unexpected release contents.' }
-          if ((Get-FileHash $files[0].FullName).Hash -ne (Get-FileHash artifacts/publish/Atlas.exe).Hash) {
-            throw 'The packaged executable differs from the published executable.'
-          }
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: Atlas-Windows-x64
-          path: artifacts/Atlas-Windows-x64.zip
-          if-no-files-found: error
-
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
-    runs-on: windows-2025
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          name: Atlas-Windows-x64
-      - name: Publish private GitHub release
+          dotnet publish Atlas/Atlas.csproj -c Release -r win-x64 --self-contained true -p:AtlasPortable=true -o artifacts/portable || exit /b 1
+          git -c core.autocrlf=false diff --no-index --exit-code -- portable artifacts/portable
+      - name: Open Atlas from the GitHub source ZIP
         env:
-          GH_TOKEN: ${{ github.token }}
-          ATLAS_TAG: ${{ github.ref_name }}
-        run: gh release create $env:ATLAS_TAG Atlas-Windows-x64.zip --repo $env:GITHUB_REPOSITORY --verify-tag --title "Atlas $env:ATLAS_TAG" --generate-notes
+          ATLAS_ARCHIVE_TOKEN: ${{ github.token }}
+        run: |
+          curl.exe --fail --silent --show-error --location --retry 3 --header "Authorization: Bearer %ATLAS_ARCHIVE_TOKEN%" --output "%RUNNER_TEMP%\Atlas.zip" "%GITHUB_API_URL%/repos/%GITHUB_REPOSITORY%/zipball/%GITHUB_SHA%" || exit /b 1
+          dotnet run --project Atlas.Checks -c Release -- --portable-zip "%RUNNER_TEMP%\Atlas.zip"

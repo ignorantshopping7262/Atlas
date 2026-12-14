@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using System.Text;
@@ -19,6 +21,11 @@ internal static class Program
     {
         try
         {
+            if (args is ["--portable-zip", var archive])
+            {
+                CheckPortableArchive(archive).GetAwaiter().GetResult();
+                return 0;
+            }
             EngineChecks().GetAwaiter().GetResult();
             ExperienceChecks().GetAwaiter().GetResult();
             if (args.Contains("--desktop")) DesktopChecks(args.Contains("--live-rss"), args.Contains("--live-google"));
@@ -28,6 +35,43 @@ internal static class Program
         {
             Console.Error.WriteLine(ex);
             return 1;
+        }
+    }
+
+    private static async Task CheckPortableArchive(string archive)
+    {
+        var directory = Directory.CreateTempSubdirectory("Atlas ZIP & extract ");
+        try
+        {
+            ZipFile.ExtractToDirectory(archive, directory.FullName);
+            var root = directory.GetDirectories().Single().FullName;
+            var executable = Path.Combine(root, "portable", "Atlas.exe");
+            Assert(File.Exists(executable), "Atlas.exe is included in the repository ZIP");
+            Assert(!Directory.EnumerateFiles(root, "*.ps1", SearchOption.AllDirectories).Any(), "the ZIP has no PowerShell scripts");
+            using var launcher = Process.Start(new ProcessStartInfo(Path.Combine(root, "Atlas.cmd")) { UseShellExecute = true })
+                ?? throw new InvalidOperationException("The ZIP launcher did not start.");
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+            while (!deadline.IsCancellationRequested)
+            {
+                foreach (var process in Process.GetProcessesByName("Atlas"))
+                {
+                    using (process)
+                    {
+                        if (!string.Equals(process.MainModule?.FileName, executable, StringComparison.OrdinalIgnoreCase)
+                            || process.MainWindowHandle == IntPtr.Zero)
+                            continue;
+                        Assert(process.CloseMainWindow() && process.WaitForExit(10000), "Atlas closes normally");
+                        Console.WriteLine("Atlas opened and closed from the extracted GitHub ZIP.");
+                        return;
+                    }
+                }
+                await Task.Delay(150);
+            }
+            throw new InvalidOperationException("Atlas did not open a window from the extracted ZIP.");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
         }
     }
 
@@ -317,7 +361,7 @@ internal static class Program
                     directory.Delete(recursive: true);
                     break;
                 }
-                catch (IOException) when (liveGoogle && attempt < 12)
+                catch (Exception ex) when (liveGoogle && attempt < 12 && ex is IOException or UnauthorizedAccessException)
                 {
                     Thread.Sleep(250);
                 }
