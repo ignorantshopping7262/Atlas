@@ -109,14 +109,13 @@ internal static class Program
     private static async Task EngineChecks()
     {
         var catalog = Catalog.Load();
-        Assert(catalog.Count == 1170 && catalog.Count(site => site.IsAvailable) == 1161,
-            "all 479 additions and the existing catalog are embedded and eligible sites enabled");
+        Assert(catalog.Count == 691 && catalog.Count(site => site.IsAvailable) == 682,
+            "both original catalogs are embedded with all active rules enabled");
         Assert(catalog.Single(site => site.Name == "osu!") is { IsAvailable: true, HasSignature: false },
             "CSV-only profile links are included with manual review");
         Assert(catalog.Single(site => site.Name == "Disqus") is { Address: "https://disqus.com/by/{account}/", HasSignature: false },
             "the restored Disqus entry uses a public profile without a key");
-        Assert(catalog.Single(site => site.Name == "LinkedIn") is { Address: "https://www.linkedin.com/in/{account}", IsAvailable: true, HasSignature: false },
-            "an imported URL-only entry uses the supplied template and remains eligible for manual review");
+        Assert(!catalog.Any(site => site.Name == "LinkedIn"), "the later catalog additions are excluded");
         var terms = SearchTerms.Parse(SearchTerms.Split($"{Account}, {Account.ToUpperInvariant()}, {Email}, !, !"));
         Assert(terms.Usernames.SequenceEqual([Account]) && terms.Emails.SequenceEqual([Email]) && terms.Skipped == 2, "term parsing");
 
